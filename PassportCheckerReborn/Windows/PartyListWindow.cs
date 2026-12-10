@@ -43,6 +43,14 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
 
     protected override void PreDrawThemed()
     {
+        AllowPinning = false;
+        AllowClickthrough = false;
+        if (IsPinned || IsClickthrough)
+        {
+            IsPinned = false;
+            IsClickthrough = false;
+        }
+
         var position = Plugin.Configuration.PartyListOverlayPosition;
         if (position == PartyListOverlayPosition.Unbound)
         {
