@@ -30,23 +30,17 @@ public partial class SettingsWindow : M3FoldWindow
     private bool savePending;
 
     public SettingsWindow(Plugin plugin)
-        : base("Passport Checker Reborn – Settings###PassportCheckerRebornSettings", "PCR", DefaultSize, DefaultSizeConstraints)
+        : base("Passport Checker Reborn – Settings###PassportCheckerRebornSettings", "PCR - Settings", DefaultSize, DefaultSizeConstraints)
     {
         this.plugin = plugin;
 
-        AllowPinning = false;
-        AllowClickthrough = false;
+        AllowPinning = true;
+        AllowClickthrough = true;
     }
 
     private Configuration Configuration => Plugin.Configuration;
 
     private static float IconStripWidth => MathF.Max(44f * M3.Scale, (UiBuilder.IconFont.FontSize * 1.25f) + (8f * M3.Scale));
-
-    public override void OnOpen()
-    {
-        IsPinned = false;
-        IsClickthrough = false;
-    }
 
     public override void OnClose()
     {
@@ -81,7 +75,9 @@ public partial class SettingsWindow : M3FoldWindow
     {
         var scale = M3.Scale;
         var available = ImGui.GetContentRegionAvail();
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var leftGap = M3Style.Spacing(8f, 6f);
+        var rightGap = M3Style.Spacing(16f, 12f);
+        var spacing = leftGap + rightGap;
         var items = BuildNavItems();
         var iconsOnly = Configuration.UiIconSidebar;
         var expanded = !iconsOnly && available.X >= DrawerLayoutWidth * scale;
@@ -90,7 +86,7 @@ public partial class SettingsWindow : M3FoldWindow
             : MathF.Min(RailWidth * scale, available.X * 0.3f);
 
         var origin = ImGui.GetCursorScreenPos();
-        var dividerX = origin.X + navWidth + (spacing * 0.5f);
+        var dividerX = origin.X + navWidth + leftGap;
         ImGui.GetWindowDrawList().AddLine(
             new Vector2(dividerX, origin.Y),
             new Vector2(dividerX, origin.Y + available.Y),
@@ -124,7 +120,7 @@ public partial class SettingsWindow : M3FoldWindow
 
     private void DrawNavigation(List<M3NavItem> items, float width, bool expanded, bool iconsOnly)
     {
-        using var child = ImRaii.Child("##pcr_nav", new Vector2(width, -1f), false, ImGuiWindowFlags.NoScrollbar);
+        using var child = ImRaii.Child("##pcr_nav", new Vector2(width, -1f), false, ImGuiWindowFlags.NoScrollbar | ClickthroughFlags);
         if (!child)
         {
             return;
@@ -199,6 +195,8 @@ public partial class SettingsWindow : M3FoldWindow
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         }
 
+        M3Draw.FocusRing(min, max, M3.ShapeMedium);
+
         var logoX = expanded ? min.X + (8f * scale) : min.X + ((width - logoSize) * 0.5f);
         M3Brand.DrawLogo(drawList, new Vector2(logoX, min.Y + ((height - logoSize) * 0.5f)), logoSize);
 
@@ -214,7 +212,7 @@ public partial class SettingsWindow : M3FoldWindow
 
             using (ImRaii.PushFont(M3.LabelSmall))
             {
-                drawList.AddText(new Vector2(textX, textTop + nameHeight + gap), M3.U32(s.Primary), tagline);
+                drawList.AddText(new Vector2(textX, textTop + nameHeight + gap), M3.U32(s.OnSurfaceVariant, 0.9f), M3Navigation.Truncate(tagline, textWidth));
             }
         }
 
@@ -241,7 +239,7 @@ public partial class SettingsWindow : M3FoldWindow
     private void DrawBody()
     {
         using var body = ImRaii.Child("##pcr_body", new Vector2(-1f, -1f), false,
-            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ClickthroughFlags);
         if (!body)
         {
             return;
@@ -249,7 +247,7 @@ public partial class SettingsWindow : M3FoldWindow
 
         DrawTopAppBar();
 
-        using var content = ImRaii.Child($"##pcr_page_{page}", new Vector2(-1f, -1f), false);
+        using var content = ImRaii.Child($"##pcr_page_{page}", new Vector2(-1f, -1f), false, ClickthroughFlags);
         if (!content)
         {
             return;
@@ -286,14 +284,15 @@ public partial class SettingsWindow : M3FoldWindow
         Page.Overlays => ("Overlays", "What the member info and party list overlays show"),
         Page.FFLogs => ("FFLogs", "Clears and parses from FFLogs"),
         Page.Tomestone => ("Tomestone", "Prog points and clears from Tomestone.gg"),
-        Page.Appearance => ("Appearance", "How the plugin's windows look"),
+        Page.Appearance => ("Appearance", "Accent color, sizes, spacing, animations and layout"),
         _ => ("About", "Commands, caches and links"),
     };
 
     private void DrawTopAppBar()
     {
         var (title, subtitle) = PageHeading(page);
-        using var bar = M3TopAppBar.Begin(title, subtitle, WindowActions.Length, Brand);
+        using var bar = M3TopAppBar.Begin(title, subtitle, TotalWindowActionCount, Brand, showClose: ShowCloseButton, showPinned: IsPinned, showClickthrough: IsClickthrough, showMenu: ShowWindowOptionsMenu);
         SetActionBar(bar.ShownActions, bar.BarTop);
+        HandleHeaderInteraction(bar.Min, bar.Max);
     }
 }

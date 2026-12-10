@@ -64,8 +64,8 @@ public partial class SettingsWindow
 
         using (M3Card.Begin("about_commands", "Commands", FontAwesomeIcon.Terminal))
         {
-            TextRow("/pcr", "Opens or closes this window. /pfchecker does the same.");
-            TextRow("/pcrparty", "Shows or hides the party list overlay.");
+            CommandRow("/pcr", "Opens or closes this window. /pfchecker does the same.");
+            CommandRow("/pcrparty", "Shows or hides the party list overlay.");
         }
 
         using (M3Card.Begin("about_caches", "Caches", FontAwesomeIcon.Database))

@@ -19,6 +19,17 @@ public partial class SettingsWindow
         M3SettingRow.End(row);
     }
 
+    private static void CommandRow(string command, string? supporting)
+    {
+        M3RowInfo row;
+        using (ImRaii.PushFont(M3.Mono))
+        {
+            row = M3SettingRow.Begin(command, supporting, Vector2.Zero);
+        }
+
+        M3SettingRow.End(row);
+    }
+
     private static void StepRow(int number, string text)
     {
         TextRow($"{number}.  {text}", null);
