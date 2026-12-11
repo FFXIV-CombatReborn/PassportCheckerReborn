@@ -1,45 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-	<Description>Alternative to PFFinder.</Description>
-	<Version>0.0.0.1</Version>
-	<PackageProjectUrl>https://github.com/FFXIV-CombatReborn/PassportCheckerReborn</PackageProjectUrl>
-	<PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
-	<IsPackable>false</IsPackable>
-	<TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
-	<SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Alternative to PFFinder.</Description>
+    <Version>0.0.0.1</Version>
+    <PackageProjectUrl>https://github.com/FFXIV-CombatReborn/PassportCheckerReborn</PackageProjectUrl>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
+    <IsPackable>false</IsPackable>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
-	<OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
-	<NoWarn>1591</NoWarn>
+    <OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
+    <NoWarn>1591</NoWarn>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
-	<OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
-	<GenerateDocumentationFile>True</GenerateDocumentationFile>
-	<NoWarn>1591</NoWarn>
+    <OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
+    <GenerateDocumentationFile>True</GenerateDocumentationFile>
+    <NoWarn>1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-	<PackageReference Update="DalamudPackager" Version="15.0.0" />
-	<PackageReference Update="DotNet.ReproducibleBuilds" Version="2.0.5" />
+    <PackageReference Update="DalamudPackager" Version="15.0.0" />
+    <PackageReference Update="DotNet.ReproducibleBuilds" Version="2.0.5" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="Dalamud.Common">
-	<HintPath>$(DalamudLibPath)Dalamud.Common.dll</HintPath>
-	<Private>False</Private>
+    <HintPath>$(DalamudLibPath)Dalamud.Common.dll</HintPath>
+    <Private>False</Private>
     </Reference>
   </ItemGroup>
 
   <ItemGroup>
-	<Using Include="Dalamud.Interface" />
-	<Using Include="Dalamud.Bindings.ImGui" />
-	<Using Include="RebornMaterial" />
+    <Using Include="Dalamud.Interface" />
+    <Using Include="Dalamud.Bindings.ImGui" />
+    <Using Include="RebornMaterial" />
   </ItemGroup>
 
   <ItemGroup>
-	<EmbeddedResource Include="Resources\PCR_Icon.png" />
+    <EmbeddedResource Include="Resources\PCR_Icon.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -48,7 +48,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <AdditionalFiles Include="BannedSymbols.txt" />
-    <PackageReference Include="RebornMaterial" Version="7.5.8.12" />
+    <PackageReference Include="RebornMaterial" Version="7.5.8.15" />
   </ItemGroup>
 
     <!-- Keep referenced DLLs out of the output: Dalamud provides everything else the plugin uses. -->
