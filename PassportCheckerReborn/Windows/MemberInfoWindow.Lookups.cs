@@ -4,7 +4,6 @@ using PassportCheckerReborn.Players;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 
 namespace PassportCheckerReborn.Windows;
@@ -67,7 +66,8 @@ public partial class MemberInfoWindow
         foreach (var (index, result) in encounterResults)
         {
             results[members[index].ContentId] = result;
-            if (!result.CharacterNotFound
+            if (!result.LookupFailed
+                && !result.CharacterNotFound
                 && result.TotalKills == 0
                 && result.LowestBossHpPct is null
                 && result.Phase1BestParse is null
@@ -94,7 +94,15 @@ public partial class MemberInfoWindow
         {
             var dutyName = plugin.PartyFinderManager.LookupDutyName;
             var service = plugin.TomestoneService;
-            await Task.WhenAll(members.Select(async member =>
+            var tasks = new Task[members.Length];
+            for (var i = 0; i < members.Length; i++)
+            {
+                tasks[i] = FetchMemberAsync(members[i]);
+            }
+
+            await Task.WhenAll(tasks);
+
+            async Task FetchMemberAsync(PartyMemberInfo member)
             {
                 if (!member.IsResolved)
                 {
@@ -107,7 +115,7 @@ public partial class MemberInfoWindow
                 {
                     results[member.ContentId] = await service.GetCharacterInfoAsync(renamed.Name, renamed.World, dutyName);
                 }
-            }));
+            }
         }
         catch (Exception ex)
         {

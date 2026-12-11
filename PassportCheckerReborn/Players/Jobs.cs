@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace PassportCheckerReborn.Players;
 
@@ -16,14 +15,21 @@ internal static class Jobs
         ("BLM", "BlackMage", 25), ("SMN", "Summoner", 27), ("RDM", "RedMage", 35), ("PCT", "Pictomancer", 42),
     ];
 
-    private static readonly Dictionary<string, string> SpecByJob =
-        All.ToDictionary(job => job.Job, job => job.Spec, StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> SpecByJob = new(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly Dictionary<string, string> JobBySpec =
-        All.ToDictionary(job => job.Spec, job => job.Job, StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> JobBySpec = new(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly Dictionary<string, uint> IconByJob =
-        All.ToDictionary(job => job.Job, job => 62100 + job.ClassJobId, StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, uint> IconByJob = new(StringComparer.OrdinalIgnoreCase);
+
+    static Jobs()
+    {
+        foreach (var (job, spec, classJobId) in All)
+        {
+            SpecByJob[job] = spec;
+            JobBySpec[spec] = job;
+            IconByJob[job] = 62100 + classJobId;
+        }
+    }
 
     public static uint? GetIconId(string? jobAbbreviation)
     {

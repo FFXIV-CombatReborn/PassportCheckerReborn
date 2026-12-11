@@ -16,7 +16,7 @@ public sealed class TomestoneService : IDisposable
 
     private readonly ApiHttpClient http = new(MaxConcurrentRequests);
     private readonly ExpiringCache<(string World, string Name, string Duty), TomestoneCharacterInfo> results = new(TimeSpan.FromMinutes(5));
-    private readonly ConcurrentDictionary<(string World, string Name, string Duty), Task<TomestoneCharacterInfo>> inFlight = new();
+    private readonly ConcurrentDictionary<(string World, string Name, string Duty), Lazy<Task<TomestoneCharacterInfo>>> inFlight = new();
 
     public TomestoneService()
     {
@@ -46,10 +46,13 @@ public sealed class TomestoneService : IDisposable
             return cached;
         }
 
-        var lookup = inFlight.GetOrAdd(key, _ => LookUpAsync(playerName, world, dutyName));
+        var lookup = inFlight.GetOrAdd(key, static (key, service) => new Lazy<Task<TomestoneCharacterInfo>>(() =>
+            service.results.TryGet(key, out var cached)
+                ? Task.FromResult(cached)
+                : service.LookUpAsync(key.Name, key.World, key.Duty)), this);
         try
         {
-            return await lookup;
+            return await lookup.Value;
         }
         finally
         {
@@ -65,8 +68,20 @@ public sealed class TomestoneService : IDisposable
         var server = Uri.EscapeDataString(world);
         var name = Uri.EscapeDataString(playerName);
 
-        var outcome = await FetchAsync(info, $"{ApiBaseUrl}/character/profile/{server}/{name}", root =>
+        var emptyProfile = false;
+        var outcome = await FetchAsync($"{ApiBaseUrl}/character/profile/{server}/{name}", root =>
         {
+            emptyProfile = root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 0;
+            if (emptyProfile)
+            {
+                return;
+            }
+
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new JsonException("Unrecognized Tomestone character profile.");
+            }
+
             TomestoneParser.ParseProfileEncounters(info, root, dutyName, encounter);
             if (fallback != null && !HasEncounterData(info))
             {
@@ -75,8 +90,9 @@ public sealed class TomestoneService : IDisposable
         });
 
         info.NotFound = outcome == FetchOutcome.NotFound;
+        info.ActivityHidden = outcome == FetchOutcome.Hidden;
         var complete = outcome != FetchOutcome.Failed;
-        if (outcome == FetchOutcome.Answered && !info.NoLogs)
+        if (outcome == FetchOutcome.Answered && !emptyProfile)
         {
             foreach (var part in new[] { encounter, fallback })
             {
@@ -85,11 +101,6 @@ public sealed class TomestoneService : IDisposable
                     complete &= await FetchEncounterEndpointsAsync(info, server, name, part);
                 }
             }
-        }
-
-        if (HasEncounterData(info) || info.BestPercent.HasValue)
-        {
-            info.NoLogs = false;
         }
 
         info.LookupFailed = !complete;
@@ -103,7 +114,7 @@ public sealed class TomestoneService : IDisposable
 
     private static bool HasEncounterData(TomestoneCharacterInfo info)
     {
-        return info.ProgPoint != null || info.TotalClears.HasValue;
+        return info.ProgPoint != null || info.TotalClears.HasValue || info.BestPercent.HasValue;
     }
 
     private async Task<bool> FetchEncounterEndpointsAsync(TomestoneCharacterInfo info, string server, string name, TomestoneEncounterParams encounter)
@@ -113,13 +124,34 @@ public sealed class TomestoneService : IDisposable
             + $"&zone={Uri.EscapeDataString(encounter.Zone)}"
             + $"&encounter={Uri.EscapeDataString(encounter.Encounter)}";
 
-        var outcomes = await Task.WhenAll(
-            FetchAsync(info, $"{ApiBaseUrl}/character/progression-graph/{query}", root => info.ProgPoint = TomestoneParser.ParseProgPointFromGraph(root)),
-            FetchAsync(info, $"{ApiBaseUrl}/character/activity/{query}", root => TomestoneParser.ParseActivityResponse(info, root)));
-        return Array.TrueForAll(outcomes, outcome => outcome != FetchOutcome.Failed);
+        var longest = 0.0;
+        string? previousGraphPage = null;
+        string? previousActivityPage = null;
+        var graph = FetchPagesAsync($"{ApiBaseUrl}/character/progression-graph/{query}", "graphPage",
+            (root, _) => TomestoneParser.ParseGraphPage(root, info, ref longest, ref previousGraphPage), forbiddenMeansHidden: true);
+        var activity = FetchPagesAsync($"{ApiBaseUrl}/character/activity/{query}", "page",
+            (root, page) => TomestoneParser.ParseActivityPage(root, info, page, ref previousActivityPage));
+        var outcomes = await Task.WhenAll(graph, activity);
+        info.ActivityHidden = Array.Exists(outcomes, outcome => outcome == FetchOutcome.Hidden);
+        return Array.TrueForAll(outcomes, outcome => outcome is FetchOutcome.Answered or FetchOutcome.Hidden);
     }
 
-    private async Task<FetchOutcome> FetchAsync(TomestoneCharacterInfo info, string url, Action<JsonElement> parse)
+    private async Task<FetchOutcome> FetchPagesAsync(string url, string pageParameter, Func<JsonElement, int, bool> parsePage,
+        bool forbiddenMeansHidden = false)
+    {
+        for (var page = 1; ; page++)
+        {
+            var hasNextPage = false;
+            var outcome = await FetchAsync($"{url}&{pageParameter}={page}",
+                root => hasNextPage = parsePage(root, page), forbiddenMeansHidden);
+            if (outcome != FetchOutcome.Answered || !hasNextPage)
+            {
+                return outcome;
+            }
+        }
+    }
+
+    private async Task<FetchOutcome> FetchAsync(string url, Action<JsonElement> parse, bool forbiddenMeansHidden = false)
     {
         try
         {
@@ -131,11 +163,15 @@ public sealed class TomestoneService : IDisposable
 
             if (response.StatusCode == HttpStatusCode.Forbidden)
             {
+                if (forbiddenMeansHidden)
+                {
+                    return FetchOutcome.Hidden;
+                }
+
                 using var error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
                 if (error.RootElement.GetStringOrNull("error")?.Contains("hidden", StringComparison.OrdinalIgnoreCase) == true)
                 {
-                    info.ActivityHidden = true;
-                    return FetchOutcome.Answered;
+                    return FetchOutcome.Hidden;
                 }
             }
 
@@ -146,15 +182,7 @@ public sealed class TomestoneService : IDisposable
             }
 
             using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-            if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() == 0)
-            {
-                info.NoLogs = true;
-            }
-            else
-            {
-                parse(doc.RootElement);
-            }
-
+            parse(doc.RootElement);
             return FetchOutcome.Answered;
         }
         catch (Exception ex)
@@ -180,6 +208,7 @@ public sealed class TomestoneService : IDisposable
     {
         Failed,
         NotFound,
+        Hidden,
         Answered,
     }
 }

@@ -4,6 +4,7 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 using PassportCheckerReborn.Players;
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace PassportCheckerReborn.Windows;
@@ -12,12 +13,11 @@ internal static partial class OverlayWidgets
 {
     private const ImGuiTableFlags TableFlags =
         ImGuiTableFlags.BordersInnerH |
-        ImGuiTableFlags.SizingFixedFit |
-        ImGuiTableFlags.NoHostExtendX;
+        ImGuiTableFlags.SizingFixedFit;
 
     public static Vector4 Muted => M3.Alpha(M3.Scheme.OnSurfaceVariant, 0.85f);
 
-    public static void Header(FontAwesomeIcon icon, string title, string? subtitle)
+    public static void Header(string title, string? subtitle)
     {
         var s = M3.Scheme;
         var scale = M3.Scale;
@@ -41,8 +41,7 @@ internal static partial class OverlayWidgets
         var drawList = ImGui.GetWindowDrawList();
         var center = new Vector2(start.X + (iconBox * 0.5f), start.Y + (height * 0.5f));
         var half = new Vector2(iconBox * 0.5f);
-        drawList.AddCircleFilled(center, iconBox * 0.5f, M3.U32(s.PrimaryContainer), 24);
-        M3Draw.IconCentered(drawList, icon, center - half, center + half, s.OnPrimaryContainer);
+        M3Brand.DrawLogo(drawList, center - half, iconBox);
 
         var textY = start.Y + ((height - textHeight) * 0.5f);
         using (ImRaii.PushFont(M3.TitleMedium))
@@ -69,10 +68,65 @@ internal static partial class OverlayWidgets
         }
     }
 
-    public static void StatusLine(FontAwesomeIcon icon, string message)
+    public static bool PartyHeader(string? dutyName, string? hideTooltip = null)
     {
-        LeadingIcon(icon);
-        ImGui.TextColored(Muted, message);
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        Header("Party Members", dutyName);
+        var top = ImGui.GetItemRectMin().Y;
+        var bottom = ImGui.GetItemRectMax().Y;
+        var diameter = M3.FitText(26f, 4f);
+        ImGui.SameLine(0f, M3.Space2);
+        var minimumX = ImGui.GetCursorScreenPos().X;
+        ImGui.SetCursorScreenPos(new Vector2(MathF.Max(minimumX, right - diameter), (top + bottom - diameter) * 0.5f));
+        var clicked = M3Widgets.IconButton("##hide_party_overlay", FontAwesomeIcon.EyeSlash, hideTooltip, diameter: diameter);
+        ImGuiP.GetCurrentWindow().DC.CursorMaxPos.X = minimumX + diameter;
+        return clicked;
+    }
+
+    public static bool DutySelector(string id, ref int dutyIndex, IReadOnlyList<string> duties)
+    {
+        const string label = "Duty";
+        var origin = ImGui.GetCursorScreenPos();
+        var labelSize = ImGui.CalcTextSize(label);
+        var labelY = origin.Y + (M3Widgets.ComboHeight - labelSize.Y) * 0.5f;
+        ImGui.GetWindowDrawList().AddText(new Vector2(origin.X, labelY), M3.U32(Muted), label);
+        ImGui.SetCursorScreenPos(origin + new Vector2(labelSize.X + M3.Space2, 0f));
+        return M3Widgets.Combo(id, ref dutyIndex, duties, 320f * M3.Scale);
+    }
+
+    public readonly record struct LookupButton(string Label, FontAwesomeIcon Icon, bool Enabled, string Tooltip)
+    {
+        public bool Draw(string id, float? width = null, bool transitioning = false)
+        {
+            return M3Widgets.Button(id, Label, M3ButtonStyle.Tonal, Icon, width, Enabled, transitioning ? null : Tooltip);
+        }
+    }
+
+    public static LookupButton TomestoneLookupButton(Configuration cfg, bool loading) =>
+        CreateLookupButton("Tomestone", cfg.HasTomestoneKey(), "Tomestone API Key Needed", loading,
+            "Add your Tomestone API key in Settings → Tomestone.");
+
+    public static LookupButton FFLogsLookupButton(Configuration cfg, bool loading) =>
+        CreateLookupButton("FFLogs", cfg.HasFFLogsCredentials(), "FFLogs API Key Needed", loading,
+            "Add your FFLogs API client in Settings → FFLogs.");
+
+    public static (bool Tomestone, bool FFLogs) LookupButtons(Configuration cfg, bool tomestoneLoading = false, bool fflogsLoading = false)
+    {
+        var tomestone = cfg.EnableTomestoneIntegration && TomestoneLookupButton(cfg, tomestoneLoading).Draw("##ts_all");
+        if (cfg.EnableTomestoneIntegration && cfg.EnableFFLogsIntegrationOverlay)
+        {
+            ImGui.SameLine(0f, M3.Space2);
+        }
+
+        var fflogs = cfg.EnableFFLogsIntegrationOverlay && FFLogsLookupButton(cfg, fflogsLoading).Draw("##ff_all");
+        return (tomestone, fflogs);
+    }
+
+    private static LookupButton CreateLookupButton(string name, bool configured, string unconfiguredLabel, bool loading, string unconfiguredTooltip)
+    {
+        return !configured ? new(unconfiguredLabel, FontAwesomeIcon.Key, false, unconfiguredTooltip)
+            : loading ? new(name, FontAwesomeIcon.HourglassHalf, false, $"Looking up {name} data for all players…")
+            : new(name, FontAwesomeIcon.Search, true, $"Look up {name} data for all players");
     }
 
     private static void LeadingIcon(FontAwesomeIcon icon)

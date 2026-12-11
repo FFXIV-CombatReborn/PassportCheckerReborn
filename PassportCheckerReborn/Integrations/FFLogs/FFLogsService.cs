@@ -1,7 +1,6 @@
 using PassportCheckerReborn.Players;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -22,7 +21,7 @@ public sealed class FFLogsService : IDisposable
     private readonly FFLogsTokenProvider tokens;
 
     private readonly ExpiringCache<(string Name, string World, string Job, int Primary, int? Secondary), EncounterParseResult> encounterCache = new(ResultLifetime);
-    private readonly ExpiringCache<(string Name, string World), (double? Average, bool NotFound)> averageCache = new(ResultLifetime);
+    private readonly ExpiringCache<(string Name, string World), EncounterParseResult> averageCache = new(ResultLifetime);
 
     public FFLogsService()
     {
@@ -41,12 +40,17 @@ public sealed class FFLogsService : IDisposable
 
     public async Task<Dictionary<int, EncounterParseResult>> GetOverallParsesAsync(IReadOnlyList<PartyMemberInfo> members)
     {
-        var averages = await GetZoneAveragesAsync(members, Enumerable.Range(0, members.Count));
+        var indices = new int[members.Count];
+        for (var i = 0; i < indices.Length; i++)
+        {
+            indices[i] = i;
+        }
+
+        var averages = await GetZoneAveragesAsync(members, indices);
         var results = new Dictionary<int, EncounterParseResult>();
         for (var i = 0; i < members.Count; i++)
         {
-            var (average, notFound) = averages.GetValueOrDefault(i);
-            results[i] = notFound ? EncounterParseResult.NotFound : new EncounterParseResult(average.HasValue, false, 0, average, null, null);
+            results[i] = averages.GetValueOrDefault(i, EncounterParseResult.NoLogs);
         }
 
         return results;
@@ -55,7 +59,13 @@ public sealed class FFLogsService : IDisposable
     public async Task<Dictionary<int, double?>> GetOverallAveragesAsync(IReadOnlyList<PartyMemberInfo> members, IEnumerable<int> indices)
     {
         var averages = await GetZoneAveragesAsync(members, indices);
-        return averages.ToDictionary(pair => pair.Key, pair => pair.Value.Average);
+        var results = new Dictionary<int, double?>(averages.Count);
+        foreach (var pair in averages)
+        {
+            results[pair.Key] = pair.Value.BestParse;
+        }
+
+        return results;
     }
 
     public async Task<Dictionary<int, EncounterParseResult>> GetEncounterDataAsync(
@@ -71,7 +81,7 @@ public sealed class FFLogsService : IDisposable
             }
             else
             {
-                results[i] = EncounterParseResult.NoLogs;
+                results[i] = members[i].IsResolved ? EncounterParseResult.Failed : EncounterParseResult.NoLogs;
                 pending.Add(i);
             }
         }
@@ -81,9 +91,9 @@ public sealed class FFLogsService : IDisposable
         {
             foreach (var (i, parts) in await FetchEncounterResultsAsync(members, pending, ids))
             {
-                var phase1 = parts[0] ?? EncounterParseResult.NoLogs;
-                results[i] = parts.Length == 1 || phase1.CharacterNotFound ? phase1 : Combine(phase1, parts[1] ?? EncounterParseResult.NoLogs);
-                if (Array.TrueForAll(parts, part => part is not null))
+                var phase1 = parts[0];
+                results[i] = parts.Length == 1 || phase1.CharacterNotFound ? phase1 : Combine(phase1, parts[1]);
+                if (!results[i].LookupFailed)
                 {
                     encounterCache.Set(EncounterKey(members[i], encounterIds), results[i]);
                 }
@@ -99,28 +109,17 @@ public sealed class FFLogsService : IDisposable
 
     private async Task<JsonDocument?> QueryAsync(string graphqlQuery)
     {
-        var token = await tokens.GetTokenAsync();
-        if (token is null)
-        {
-            return null;
-        }
-
         try
         {
             var body = JsonSerializer.Serialize(new { query = graphqlQuery });
-            using var response = await http.SendAsync(() => new HttpRequestMessage(HttpMethod.Post, ApiUrl)
+            using var response = await SendQueryAsync(body);
+            if (response is null)
             {
-                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            });
+                return null;
+            }
 
             if (!response.IsSuccessStatusCode)
             {
-                if (response.StatusCode == HttpStatusCode.Unauthorized)
-                {
-                    tokens.Invalidate(token);
-                }
-
                 Plugin.Log.Warning($"[FFLogsService] GraphQL request failed: {(int)response.StatusCode}");
                 return null;
             }
@@ -148,9 +147,72 @@ public sealed class FFLogsService : IDisposable
         }
     }
 
-    private async Task<Dictionary<int, (double? Average, bool NotFound)>> GetZoneAveragesAsync(IReadOnlyList<PartyMemberInfo> members, IEnumerable<int> indices)
+    private async Task<HttpResponseMessage?> SendQueryAsync(string body)
     {
-        var results = new Dictionary<int, (double? Average, bool NotFound)>();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var token = await tokens.GetTokenAsync();
+            if (token is null)
+            {
+                return null;
+            }
+
+            var response = await http.SendAsync(() => new HttpRequestMessage(HttpMethod.Post, ApiUrl)
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            });
+
+            if (response.StatusCode != HttpStatusCode.Unauthorized)
+            {
+                return response;
+            }
+
+            tokens.Invalidate(token);
+            if (attempt == 1)
+            {
+                return response;
+            }
+
+            response.Dispose();
+        }
+
+        return null;
+    }
+
+    private static bool HasFieldError(JsonElement root, params ReadOnlySpan<string> fieldPath)
+    {
+        if (!root.TryGetPath(out var errors, "errors") || errors.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        foreach (var error in errors.EnumerateArray())
+        {
+            if (!error.TryGetPath(out var path, "path") || path.ValueKind != JsonValueKind.Array)
+            {
+                return true;
+            }
+
+            var length = Math.Min(path.GetArrayLength(), fieldPath.Length);
+            var i = 0;
+            while (i < length && path[i].ValueKind == JsonValueKind.String && path[i].ValueEquals(fieldPath[i]))
+            {
+                i++;
+            }
+
+            if (i == length)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async Task<Dictionary<int, EncounterParseResult>> GetZoneAveragesAsync(IReadOnlyList<PartyMemberInfo> members, IEnumerable<int> indices)
+    {
+        var results = new Dictionary<int, EncounterParseResult>();
         var pending = new List<int>();
         foreach (var i in indices)
         {
@@ -170,6 +232,11 @@ public sealed class FFLogsService : IDisposable
             return results;
         }
 
+        foreach (var i in selectors.Keys)
+        {
+            results[i] = EncounterParseResult.Failed;
+        }
+
         try
         {
             using var doc = await QueryAsync(FFLogsQuery.BuildCharacterQuery(selectors, "zoneRankings"));
@@ -180,12 +247,20 @@ public sealed class FFLogsService : IDisposable
 
             foreach (var i in selectors.Keys)
             {
-                (double? Average, bool NotFound) standing = (null, true);
-                if (characters.TryGetPath(out var character, $"p{i}"))
+                var alias = $"p{i}";
+                EncounterParseResult standing;
+                if (characters.TryGetPath(out var rankings, alias, "zoneRankings"))
                 {
-                    standing = character.TryGetPath(out var rankings, "zoneRankings")
-                        ? (rankings.GetNumberOrNull("bestPerformanceAverage") ?? rankings.GetNumberOrNull("medianPerformanceAverage"), false)
-                        : (null, false);
+                    var average = rankings.GetNumberOrNull("bestPerformanceAverage") ?? rankings.GetNumberOrNull("medianPerformanceAverage");
+                    standing = new EncounterParseResult(average.HasValue, false, 0, average, null, null);
+                }
+                else if (HasFieldError(doc.RootElement, "characterData", alias, "zoneRankings"))
+                {
+                    continue;
+                }
+                else
+                {
+                    standing = characters.TryGetPath(out _, alias) ? EncounterParseResult.NoLogs : EncounterParseResult.NotFound;
                 }
 
                 results[i] = standing;
@@ -224,24 +299,37 @@ public sealed class FFLogsService : IDisposable
             Phase2LowestBossHpPct = phase2.LowestBossHpPct,
             Phase1TotalKills = phase1.TotalKills,
             Phase2TotalKills = phase2.TotalKills,
+            LookupFailed = phase1.LookupFailed || phase2.LookupFailed,
+            Phase1LookupFailed = phase1.LookupFailed,
+            Phase2LookupFailed = phase2.LookupFailed,
             CurrentJobBestParse = currentJobBest,
             BestParseJobAbbreviation = best.BestParseJobAbbreviation,
             BestParseJobIconId = best.BestParseJobIconId,
         };
     }
 
-    private async Task<Dictionary<int, EncounterParseResult?[]>> FetchEncounterResultsAsync(
+    private async Task<Dictionary<int, EncounterParseResult[]>> FetchEncounterResultsAsync(
         IReadOnlyList<PartyMemberInfo> members, IEnumerable<int> indices, int[] encounterIds)
     {
-        var results = new Dictionary<int, EncounterParseResult?[]>();
+        var results = new Dictionary<int, EncounterParseResult[]>();
         var selectors = FFLogsQuery.BuildCharacterSelectors(members, indices);
         if (selectors.Count == 0)
         {
             return results;
         }
 
-        var fields = string.Join(" ", encounterIds.Select((id, e) => $"e{e}: encounterRankings({FFLogsQuery.EncounterArguments(id)})"));
-        using var doc = await QueryAsync(FFLogsQuery.BuildCharacterQuery(selectors, fields));
+        var fields = new StringBuilder();
+        for (var e = 0; e < encounterIds.Length; e++)
+        {
+            if (e > 0)
+            {
+                fields.Append(' ');
+            }
+
+            fields.Append($"e{e}: encounterRankings({FFLogsQuery.EncounterArguments(encounterIds[e])})");
+        }
+
+        using var doc = await QueryAsync(FFLogsQuery.BuildCharacterQuery(selectors, fields.ToString()));
         if (doc is null || !doc.RootElement.TryGetPath(out var characters, "data", "characterData"))
         {
             return results;
@@ -250,18 +338,26 @@ public sealed class FFLogsService : IDisposable
         var noKills = new List<(int Member, int Encounter)>();
         foreach (var i in selectors.Keys)
         {
-            var parts = results[i] = new EncounterParseResult?[encounterIds.Length];
-            if (!characters.TryGetPath(out var character, $"p{i}"))
+            var alias = $"p{i}";
+            var parts = results[i] = new EncounterParseResult[encounterIds.Length];
+            if (!characters.TryGetPath(out var character, alias))
             {
-                Array.Fill(parts, EncounterParseResult.NotFound);
+                Array.Fill(parts, HasFieldError(doc.RootElement, "characterData", alias)
+                    ? EncounterParseResult.Failed : EncounterParseResult.NotFound);
                 continue;
             }
 
             for (var e = 0; e < encounterIds.Length; e++)
             {
                 parts[e] = EncounterParseResult.NoLogs;
-                if (!character.TryGetPath(out var rankings, $"e{e}"))
+                var field = $"e{e}";
+                if (!character.TryGetPath(out var rankings, field))
                 {
+                    if (HasFieldError(doc.RootElement, "characterData", alias, field))
+                    {
+                        parts[e] = EncounterParseResult.Failed;
+                    }
+
                     continue;
                 }
 
@@ -279,12 +375,13 @@ public sealed class FFLogsService : IDisposable
 
         if (noKills.Count > 0)
         {
-            var lowest = await FetchLowestFightPercentAsync(members, noKills, encounterIds);
+            var (lowest, failures) = await FetchLowestFightPercentAsync(members, noKills, encounterIds);
             foreach (var (i, e) in noKills)
             {
-                results[i][e] = lowest is null ? null
-                    : lowest.TryGetValue((i, e), out var percent) ? new EncounterParseResult(true, true, 0, null, percent, null)
-                    : EncounterParseResult.NoLogs;
+                var failed = failures.Contains((i, e));
+                results[i][e] = lowest.TryGetValue((i, e), out var percent)
+                    ? new EncounterParseResult(true, true, 0, null, percent, null) { LookupFailed = failed }
+                    : failed ? EncounterParseResult.Failed : EncounterParseResult.NoLogs;
             }
         }
 
@@ -332,20 +429,37 @@ public sealed class FFLogsService : IDisposable
         };
     }
 
-    private async Task<Dictionary<(int Member, int Encounter), double>?> FetchLowestFightPercentAsync(
+    private async Task<(Dictionary<(int Member, int Encounter), double> Lowest, HashSet<(int Member, int Encounter)> Failures)> FetchLowestFightPercentAsync(
         IReadOnlyList<PartyMemberInfo> members, List<(int Member, int Encounter)> noKills, int[] encounterIds)
     {
-        var selectors = FFLogsQuery.BuildCharacterSelectors(members, noKills.Select(pair => pair.Member).Distinct());
+        var lowest = new Dictionary<(int Member, int Encounter), double>();
+        var failures = new HashSet<(int Member, int Encounter)>();
+
+        var memberIndices = new HashSet<int>();
+        foreach (var (member, _) in noKills)
+        {
+            memberIndices.Add(member);
+        }
+
+        var selectors = FFLogsQuery.BuildCharacterSelectors(members, memberIndices);
         using var reportsDoc = await QueryAsync(FFLogsQuery.BuildCharacterQuery(selectors, "recentReports(limit: 10) { data { code } }"));
         if (reportsDoc is null || !reportsDoc.RootElement.TryGetPath(out var characters, "data", "characterData"))
         {
-            return null;
+            failures.UnionWith(noKills);
+            return (lowest, failures);
         }
 
+        var failedMembers = new HashSet<int>();
         var playersByReport = new Dictionary<string, List<int>>();
         foreach (var i in selectors.Keys)
         {
-            if (!characters.TryGetPath(out var reports, $"p{i}", "recentReports", "data") || reports.ValueKind != JsonValueKind.Array)
+            var alias = $"p{i}";
+            if (HasFieldError(reportsDoc.RootElement, "characterData", alias, "recentReports"))
+            {
+                failedMembers.Add(i);
+            }
+
+            if (!characters.TryGetPath(out var reports, alias, "recentReports", "data") || reports.ValueKind != JsonValueKind.Array)
             {
                 continue;
             }
@@ -366,51 +480,152 @@ public sealed class FFLogsService : IDisposable
             }
         }
 
-        var lowest = new Dictionary<(int Member, int Encounter), double>();
-        if (playersByReport.Count == 0)
+        foreach (var pair in noKills)
         {
-            return lowest;
+            if (failedMembers.Contains(pair.Member))
+            {
+                failures.Add(pair);
+            }
         }
 
-        var wanted = noKills.Select(pair => pair.Encounter).Distinct().ToArray();
-        var fightFields = string.Join(" ", wanted.Select(e =>
-            $"f{e}: fights({FFLogsQuery.EncounterArguments(encounterIds[e])}, killType: Wipes, translate: false) {{ fightPercentage }}"));
-        var reportCodes = playersByReport.Keys.ToList();
-        var reportQuery = string.Join(" ", reportCodes.Select((code, r) => $@"r{r}: report(code: ""{FFLogsQuery.EscapeGraphQL(code)}"") {{ {fightFields} }}"));
+        if (playersByReport.Count == 0)
+        {
+            return (lowest, failures);
+        }
+
+        var wanted = new HashSet<int>();
+        foreach (var (_, encounter) in noKills)
+        {
+            wanted.Add(encounter);
+        }
+
+        var fightFields = new StringBuilder();
+        foreach (var e in wanted)
+        {
+            fightFields.Append($"f{e}: fights({FFLogsQuery.EncounterArguments(encounterIds[e])}, killType: Wipes, translate: false) {{ fightPercentage friendlyPlayers }} ");
+        }
+
+        var reportCodes = new List<string>(playersByReport.Keys);
+        var reportQuery = new StringBuilder();
+        for (var r = 0; r < reportCodes.Count; r++)
+        {
+            reportQuery.Append($@"r{r}: report(code: ""{FFLogsQuery.EscapeGraphQL(reportCodes[r])}"") {{ {fightFields}actors: masterData {{ actors(type: ""Player"") {{ id name server }} }} }} ");
+        }
+
         using var fightsDoc = await QueryAsync($"{{ reportData {{ {reportQuery} }} }}");
         if (fightsDoc is null || !fightsDoc.RootElement.TryGetPath(out var reportData, "data", "reportData"))
         {
-            return null;
+            failures.UnionWith(noKills);
+            return (lowest, failures);
         }
 
-        var noKillSet = noKills.ToHashSet();
+        var noKillSet = new HashSet<(int Member, int Encounter)>(noKills);
         for (var r = 0; r < reportCodes.Count; r++)
         {
-            foreach (var e in wanted)
+            var players = playersByReport[reportCodes[r]];
+            var alias = $"r{r}";
+            if (!reportData.TryGetPath(out var report, alias))
             {
-                if (!reportData.TryGetPath(out var fights, $"r{r}", $"f{e}") || fights.ValueKind != JsonValueKind.Array)
+                if (HasFieldError(fightsDoc.RootElement, "reportData", alias))
                 {
-                    continue;
+                    foreach (var e in wanted)
+                    {
+                        MarkReportFailure(players, e);
+                    }
                 }
 
-                foreach (var fight in fights.EnumerateArray())
+                continue;
+            }
+
+            var actorIds = new Dictionary<int, List<int>>();
+            var hasActors = report.TryGetPath(out var actors, "actors", "actors") && actors.ValueKind == JsonValueKind.Array;
+            var actorError = HasFieldError(fightsDoc.RootElement, "reportData", alias, "actors");
+            if (hasActors)
+            {
+                foreach (var actor in actors.EnumerateArray())
                 {
-                    if (fight.GetNumberOrNull("fightPercentage") is not { } percent)
+                    if (actor.GetNumberOrNull("id") is not { } id
+                        || actor.GetStringOrNull("name") is not { Length: > 0 } name
+                        || actor.GetStringOrNull("server") is not { Length: > 0 } server)
                     {
                         continue;
                     }
 
-                    foreach (var i in playersByReport[reportCodes[r]])
+                    foreach (var i in players)
                     {
-                        if (noKillSet.Contains((i, e)) && (!lowest.TryGetValue((i, e), out var current) || percent < current))
+                        if (string.Equals(name, members[i].Name, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(server, members[i].World.Replace(" ", string.Empty), StringComparison.OrdinalIgnoreCase))
                         {
-                            lowest[(i, e)] = percent;
+                            if (!actorIds.TryGetValue((int)id, out var matchingPlayers))
+                            {
+                                actorIds[(int)id] = matchingPlayers = [];
+                            }
+
+                            matchingPlayers.Add(i);
+                        }
+                    }
+                }
+            }
+
+            foreach (var e in wanted)
+            {
+                var field = $"f{e}";
+                if (HasFieldError(fightsDoc.RootElement, "reportData", alias, field))
+                {
+                    MarkReportFailure(players, e);
+                }
+
+                if (!report.TryGetPath(out var fights, field) || fights.ValueKind != JsonValueKind.Array || fights.GetArrayLength() == 0)
+                {
+                    continue;
+                }
+
+                if (actorError || !hasActors)
+                {
+                    MarkReportFailure(players, e);
+                }
+
+                foreach (var fight in fights.EnumerateArray())
+                {
+                    if (fight.GetNumberOrNull("fightPercentage") is not { } percent
+                        || !fight.TryGetPath(out var friendly, "friendlyPlayers")
+                        || friendly.ValueKind != JsonValueKind.Array)
+                    {
+                        MarkReportFailure(players, e);
+                        continue;
+                    }
+
+                    foreach (var friend in friendly.EnumerateArray())
+                    {
+                        if (friend.ValueKind != JsonValueKind.Number || !friend.TryGetInt32(out var actorId)
+                            || !actorIds.TryGetValue(actorId, out var matchingPlayers))
+                        {
+                            continue;
+                        }
+
+                        foreach (var i in matchingPlayers)
+                        {
+                            if (noKillSet.Contains((i, e)) && (!lowest.TryGetValue((i, e), out var current) || percent < current))
+                            {
+                                lowest[(i, e)] = percent;
+                            }
                         }
                     }
                 }
             }
         }
 
-        return lowest;
+        return (lowest, failures);
+
+        void MarkReportFailure(List<int> players, int encounter)
+        {
+            foreach (var i in players)
+            {
+                if (noKillSet.Contains((i, encounter)))
+                {
+                    failures.Add((i, encounter));
+                }
+            }
+        }
     }
 }

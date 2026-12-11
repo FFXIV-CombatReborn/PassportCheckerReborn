@@ -11,17 +11,17 @@ internal static partial class OverlayWidgets
 
         if (info == null)
         {
-            MutedText("Hidden Profile");
+            MutedText("Character Unavailable");
+            return;
         }
-        else if (info.NotFound)
+
+        if (info.NotFound)
         {
-            MutedText("Hidden Profile");
+            MutedText("Character Not Found");
+            return;
         }
-        else if (info.NoLogs)
-        {
-            MutedText("No Logs");
-        }
-        else if (info.TotalClears > 0)
+
+        if (info.TotalClears > 0)
         {
             ImGui.TextColored(s.Success, string.IsNullOrWhiteSpace(info.CompletionWeek) ? "Cleared" : $"Cleared ({info.CompletionWeek})");
 
@@ -42,14 +42,23 @@ internal static partial class OverlayWidgets
         else if (info.ActivityHidden)
         {
             MutedText("Activity Hidden");
+            return;
         }
         else if (info.LookupFailed)
         {
             MutedText("Lookup Failed");
+            return;
         }
         else
         {
             MutedText("No Logs");
+            return;
+        }
+
+        if (info.LookupFailed)
+        {
+            ImGui.SameLine();
+            MutedText("Partial");
         }
     }
 }

@@ -45,6 +45,8 @@ public partial class SettingsWindow : M3FoldWindow
     public override void OnClose()
     {
         FlushSave();
+        previewMemberInfo = false;
+        previewPartyList = false;
 
         M3Motion.Reset();
         M3CardHost.Reset();
@@ -54,6 +56,7 @@ public partial class SettingsWindow : M3FoldWindow
 
     protected override void DrawLast()
     {
+        DrawOverlayPreviews();
         if (!ImGui.IsAnyItemActive())
         {
             FlushSave();
@@ -133,11 +136,6 @@ public partial class SettingsWindow : M3FoldWindow
         if (clicked != null && Enum.TryParse<Page>(clicked, out var target))
         {
             page = target;
-        }
-
-        if (expanded)
-        {
-            DrawVersionFooter();
         }
     }
 
@@ -225,15 +223,6 @@ public partial class SettingsWindow : M3FoldWindow
         {
             page = Page.About;
         }
-    }
-
-    private void DrawVersionFooter()
-    {
-        var label = $"v{Plugin.Version}";
-        var size = M3Widgets.PillSize(label, FontAwesomeIcon.CodeBranch);
-        var bottom = ImGui.GetCursorPosY() + ImGui.GetContentRegionAvail().Y - size.Y;
-        ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY() + M3.Space2, bottom));
-        _ = M3Widgets.Pill("##pcr_version", label, M3.Scheme.OnSurfaceVariant, FontAwesomeIcon.CodeBranch, "Installed version");
     }
 
     private void DrawBody()

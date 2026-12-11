@@ -11,6 +11,12 @@ internal static partial class OverlayWidgets
     {
         ImGui.AlignTextToFramePadding();
 
+        if (result is { HasData: false, LookupFailed: true })
+        {
+            MutedText("FF Logs lookup failed");
+            return;
+        }
+
         if (result is null || !result.HasData)
         {
             DrawNoLogsWithAverage(result?.AverageParsePercent);
@@ -21,7 +27,7 @@ internal static partial class OverlayWidgets
         {
             if (result.BestParse.HasValue)
             {
-                ImGui.TextColored(ParseColor(result.BestParse.Value), $"Average overall parse {result.BestParse.Value:F1}%");
+                DrawLatestZoneAverage(result.BestParse.Value, "Latest zone average");
             }
             else
             {
@@ -58,7 +64,7 @@ internal static partial class OverlayWidgets
         }
         else if (result.LowestBossHpPct.HasValue)
         {
-            DrawBestPull(string.Empty, result.LowestBossHpPct.Value);
+            DrawBestPull(string.Empty, result.LowestBossHpPct.Value, result.LookupFailed);
         }
         else
         {
@@ -108,18 +114,18 @@ internal static partial class OverlayWidgets
         }
         else if (result.Phase1LowestBossHpPct.HasValue)
         {
-            DrawBestPull("P1 ", result.Phase1LowestBossHpPct.Value);
+            DrawBestPull("P1 ", result.Phase1LowestBossHpPct.Value, result.Phase1LookupFailed);
         }
         else
         {
-            MutedText("P1 No logs");
+            MutedText(result.Phase1LookupFailed ? "P1 Lookup failed" : "P1 No logs");
         }
 
         ImGui.SameLine();
 
         if (result.Phase2LowestBossHpPct.HasValue)
         {
-            DrawBestPull("P2 ", result.Phase2LowestBossHpPct.Value);
+            DrawBestPull("P2 ", result.Phase2LowestBossHpPct.Value, result.Phase2LookupFailed);
         }
         else if (p2.HasValue)
         {
@@ -127,16 +133,19 @@ internal static partial class OverlayWidgets
         }
         else
         {
-            MutedText("P2 No logs");
+            MutedText(result.Phase2LookupFailed ? "P2 Lookup failed" : "P2 No logs");
         }
     }
 
-    private static void DrawBestPull(string prefix, double fightPercentLeft)
+    private static void DrawBestPull(string prefix, double fightPercentLeft, bool incomplete)
     {
-        ImGui.TextColored(M3.Scheme.Warning, $"{prefix}Best pull {fightPercentLeft:F1}% left");
+        var label = incomplete ? "Best known pull" : "Best pull";
+        ImGui.TextColored(M3.Scheme.Warning, $"{prefix}{label} {fightPercentLeft:F1}% left");
         if (ImGui.IsItemHovered())
         {
-            M3Tooltip.Show("No kill yet. Their furthest wipe in their 10 most recent FFLogs reports, by how much of the fight was left.");
+            M3Tooltip.Show(incomplete
+                ? "Some FF Logs wipe data was unavailable."
+                : "No kill yet. Their furthest wipe in their 10 most recent FFLogs reports, by how much of the fight was left.");
         }
     }
 
@@ -144,12 +153,20 @@ internal static partial class OverlayWidgets
     {
         if (averageParsePercent.HasValue)
         {
-            ImGui.TextColored(ParseColor(averageParsePercent.Value),
-                $"No logs - Average percentage parse {averageParsePercent.Value:F0}%");
+            DrawLatestZoneAverage(averageParsePercent.Value, "No duty logs • Latest zone average");
         }
         else
         {
             MutedText("No logs");
+        }
+    }
+
+    private static void DrawLatestZoneAverage(double average, string label)
+    {
+        ImGui.TextColored(ParseColor(average), $"{label} {average:F1}%");
+        if (ImGui.IsItemHovered())
+        {
+            M3Tooltip.Show("FF Logs uses the latest unfrozen zone and its latest partition.");
         }
     }
 
