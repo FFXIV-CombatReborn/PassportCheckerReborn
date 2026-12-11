@@ -17,7 +17,6 @@ public partial class SettingsWindow : M3FoldWindow
         About,
     }
 
-    private const string BrandName = "Passport Checker";
     private const float BrandLogoSize = 40f;
     private const float DrawerLayoutWidth = 600f;
     private const float DrawerMinWidth = 190f;
@@ -111,7 +110,7 @@ public partial class SettingsWindow : M3FoldWindow
         }
 
         var labelWidth = label + (44f * scale) + M3Style.Spacing(16f, 12f) + M3Style.Spacing(14f, 10f);
-        var brandWidth = MeasureText(M3.TitleMedium, BrandName).X + ((BrandLogoSize + 26f) * scale);
+        var brandWidth = MeasureText(M3.TitleMedium, M3Brand.Name).X + (BrandLogoSize * scale) + (2f * M3.Space2) + M3.Space1;
         return MathF.Max(DrawerMinWidth * scale, MathF.Max(labelWidth, brandWidth));
     }
 
@@ -167,61 +166,64 @@ public partial class SettingsWindow : M3FoldWindow
         var s = M3.Scheme;
         var scale = M3.Scale;
         var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        var logoSize = MathF.Min(BrandLogoSize * scale, width);
-        var height = logoSize + (8f * scale);
-
-        var gap = 1f * scale;
-        var tagline = $"v{Plugin.Version}";
-        var nameHeight = 0f;
-        var textHeight = 0f;
-        if (expanded)
-        {
-            nameHeight = MeasureText(M3.TitleMedium, BrandName).Y;
-            textHeight = nameHeight + gap + MeasureText(M3.LabelSmall, tagline).Y;
-            height = MathF.Max(height, textHeight + (4f * scale));
-        }
+        var size = MathF.Min(BrandLogoSize * scale, width);
+        var height = size + (2f * M3.Space1);
+        var origin = ImGui.GetCursorScreenPos();
+        var max = origin + new Vector2(width, height);
 
         var pressed = ImGui.InvisibleButton("##pcr_brand", new Vector2(width, height));
         var hovered = ImGui.IsItemHovered();
-        var min = ImGui.GetItemRectMin();
-        var max = ImGui.GetItemRectMax();
         var drawList = ImGui.GetWindowDrawList();
 
         if (hovered)
         {
-            drawList.AddRectFilled(min, max, M3.U32(s.OnSurface, M3.StateHover), M3.ShapeMedium);
+            drawList.AddRectFilled(origin, max, M3.U32(s.OnSurface, M3.StateHover), M3.ShapeMedium);
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            M3Tooltip.Show("General");
         }
 
-        M3Draw.FocusRing(min, max, M3.ShapeMedium);
+        M3Draw.FocusRing(origin, max, M3.ShapeMedium);
 
-        var logoX = expanded ? min.X + (8f * scale) : min.X + ((width - logoSize) * 0.5f);
-        M3Brand.DrawLogo(drawList, new Vector2(logoX, min.Y + ((height - logoSize) * 0.5f)), logoSize);
+        var logoMin = new Vector2(expanded ? origin.X + M3.Space2 : origin.X + ((width - size) * 0.5f), origin.Y + M3.Space1);
+        M3Brand.DrawLogo(drawList, logoMin, size);
 
         if (expanded)
         {
-            var textX = logoX + logoSize + (10f * scale);
-            var textWidth = MathF.Max(16f * scale, max.X - textX - (4f * scale));
-            var textTop = min.Y + ((height - textHeight) * 0.5f);
-            using (ImRaii.PushFont(M3.TitleMedium))
+            var textX = logoMin.X + size + M3.Space2;
+            var textWidth = MathF.Max(1f, max.X - textX - M3.Space1);
+            var lineGap = 2f * scale;
+            var titleFont = M3.TitleMedium;
+
+            float titleSize;
+            float titleHeight;
+            using (ImRaii.PushFont(titleFont))
             {
-                drawList.AddText(new Vector2(textX, textTop), M3.U32(s.OnSurface, 0.98f), M3Navigation.Truncate(BrandName, textWidth));
+                var measured = ImGui.CalcTextSize(M3Brand.Name);
+                var fit = measured.X > textWidth ? textWidth / measured.X : 1f;
+                titleSize = ImGui.GetFontSize() * fit;
+                titleHeight = measured.Y * fit;
             }
+
+            string version;
+            float versionHeight;
+            using (ImRaii.PushFont(M3.LabelSmall))
+            {
+                version = M3Navigation.Truncate($"v{Plugin.Version}", textWidth);
+                versionHeight = ImGui.CalcTextSize(version).Y;
+            }
+
+            var top = logoMin.Y + ((size - titleHeight - versionHeight - lineGap) * 0.5f);
+            drawList.AddText(titleFont, titleSize, new Vector2(textX, top), M3.U32(s.OnSurface), M3Brand.Name);
 
             using (ImRaii.PushFont(M3.LabelSmall))
             {
-                drawList.AddText(new Vector2(textX, textTop + nameHeight + gap), M3.U32(s.OnSurfaceVariant, 0.9f), M3Navigation.Truncate(tagline, textWidth));
+                drawList.AddText(new Vector2(textX, top + titleHeight + lineGap), M3.U32(s.OnSurfaceVariant, 0.9f), version);
             }
-        }
-
-        if (hovered)
-        {
-            M3Tooltip.Show("About Passport Checker Reborn");
         }
 
         if (pressed)
         {
-            page = Page.About;
+            page = Page.General;
         }
     }
 

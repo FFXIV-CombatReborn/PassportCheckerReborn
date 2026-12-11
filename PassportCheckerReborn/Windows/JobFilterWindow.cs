@@ -41,6 +41,11 @@ public class JobFilterWindow(Plugin plugin) : M3Window("PF Job Filter##PFChecker
 
     protected override void PreDrawThemed()
     {
+        AllowPinning = false;
+        AllowClickthrough = false;
+        IsPinned = false;
+        IsClickthrough = false;
+
         var gap = AddonGap * M3.Scale;
         var above = addonPosition.Y - gap;
         if (above - lastWindowSize.Y >= ImGui.GetMainViewport().Pos.Y)

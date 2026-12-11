@@ -45,6 +45,8 @@ public sealed class Plugin : IAsyncDalamudPlugin
     internal static Configuration Configuration { get; private set; } = null!;
 
     public readonly WindowSystem WindowSystem = new("PassportCheckerReborn");
+    private readonly WindowAppearanceStore windowAppearance = new();
+    private bool windowAppearancePending;
     private SettingsWindow SettingsWindow { get; set; } = null!;
     private MemberInfoWindow MemberInfoWindow { get; set; } = null!;
     private PartyListWindow PartyListWindow { get; set; } = null!;
@@ -72,8 +74,10 @@ public sealed class Plugin : IAsyncDalamudPlugin
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Configuration.Migrate();
+        Configuration.WindowOpacities = WindowAppearanceStore.NormalizeOpacities(Configuration.WindowOpacities);
+        Configuration.WindowBlurs = WindowAppearanceStore.NormalizeBlurs(Configuration.WindowBlurs);
 
-        M3.ElementBaseline = 0.75f;
+        M3.ElementBaseline = M3Appearance.StandardElementBaseline;
         M3.Initialize(PluginInterface, Configuration);
 
         M3Brand.Name = "Passport Checker Reborn";
@@ -139,6 +143,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
             PluginInterface.UiBuilder.Draw -= DrawWindows;
             PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
 
+            if (windowAppearance.Sync(WindowSystem, Configuration.WindowOpacities, Configuration.WindowBlurs) || windowAppearancePending)
+            {
+                Configuration.Save();
+            }
+
             WindowSystem.RemoveAllWindows();
 
             RecruitmentMenu?.Dispose();
@@ -191,9 +200,19 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
     private void DrawWindows()
     {
-        M3Window.DefaultDensity = Configuration.UiCompactLayout ? M3Density.Tight : M3Density.Compact;
+        M3Appearance.ApplyDensity();
         M3.BeginFrame();
+        if (windowAppearance.Sync(WindowSystem, Configuration.WindowOpacities, Configuration.WindowBlurs))
+        {
+            windowAppearancePending = true;
+        }
+
         WindowSystem.Draw();
+        if (windowAppearancePending && !ImGui.IsAnyItemActive())
+        {
+            windowAppearancePending = false;
+            Configuration.Save();
+        }
     }
 
     private void ManageWindowStates()

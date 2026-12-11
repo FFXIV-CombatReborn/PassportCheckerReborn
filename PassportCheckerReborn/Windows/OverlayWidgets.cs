@@ -88,7 +88,7 @@ internal static partial class OverlayWidgets
         const string label = "Duty";
         var origin = ImGui.GetCursorScreenPos();
         var labelSize = ImGui.CalcTextSize(label);
-        var labelY = origin.Y + (M3Widgets.ComboHeight - labelSize.Y) * 0.5f;
+        var labelY = origin.Y + ((M3Widgets.ComboHeight - labelSize.Y) * 0.5f);
         ImGui.GetWindowDrawList().AddText(new Vector2(origin.X, labelY), M3.U32(Muted), label);
         ImGui.SetCursorScreenPos(origin + new Vector2(labelSize.X + M3.Space2, 0f));
         return M3Widgets.Combo(id, ref dutyIndex, duties, 320f * M3.Scale);
@@ -173,9 +173,9 @@ internal static partial class OverlayWidgets
 
     public static void JobIcon(string jobAbbreviation)
     {
-        if (Jobs.GetIconId(jobAbbreviation) is { } iconId && GetIconTexture(iconId) is { } texture)
+        if (Jobs.GetIconId(jobAbbreviation) is { } iconId && GetIconTexture(iconId) is not null)
         {
-            ImGui.Image(texture.Handle, new Vector2(ImGui.GetFrameHeight()));
+            M3Widgets.GameIcon(iconId, ImGui.GetFrameHeight());
             return;
         }
 

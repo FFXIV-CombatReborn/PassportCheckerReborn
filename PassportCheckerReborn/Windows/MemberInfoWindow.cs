@@ -36,6 +36,11 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
 
     protected override unsafe void PreDrawThemed()
     {
+        AllowPinning = false;
+        AllowClickthrough = false;
+        IsPinned = false;
+        IsClickthrough = false;
+
         var addonPtr = Plugin.GameGui.GetAddonByName("LookingForGroupDetail", 1);
         if (addonPtr.IsNull)
         {
@@ -186,8 +191,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         var origin = ImGui.GetCursorScreenPos();
         var alpha = ImGui.GetStyle().Alpha;
         var resolving = plugin.PartyFinderManager.HasPendingMembers;
-        var reveal = resolving ? 0f : lookupReveal * lookupReveal * (3f - 2f * lookupReveal);
-        var travel = 1f - (1f - reveal) * (1f - reveal) * (1f - reveal);
+        var reveal = resolving ? 0f : lookupReveal * lookupReveal * (3f - (2f * lookupReveal));
+        var travel = 1f - ((1f - reveal) * (1f - reveal) * (1f - reveal));
         var transitioning = lookupReveal < 1f;
 
         if (reveal < 1f)
