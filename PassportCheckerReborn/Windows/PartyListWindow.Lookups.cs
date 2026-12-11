@@ -3,7 +3,6 @@ using PassportCheckerReborn.Integrations.Tomestone;
 using PassportCheckerReborn.Players;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 
 namespace PassportCheckerReborn.Windows;
@@ -35,23 +34,22 @@ public partial class PartyListWindow
         return [NoDuty, .. names];
     }
 
-    private void StartLookups(Configuration cfg)
+    private void UpdateLookupContext()
     {
-        var serial = ++lookupSerial;
-        fflogsResults = [];
-        tomestoneResults = [];
-
-        fflogsLoading = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials();
-        if (fflogsLoading)
+        var monitor = plugin.PartyMonitor;
+        var context = (monitor.Version, TomestoneDutyName, FFLogsDutyName);
+        if (lookupContext == context)
         {
-            _ = LookUpFFLogsAsync(members, FFLogsDutyName, serial);
+            return;
         }
 
-        tomestoneLoading = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey();
-        if (tomestoneLoading)
-        {
-            _ = LookUpTomestoneAsync(members, TomestoneDutyName, serial);
-        }
+        lookupContext = context;
+        members = monitor.Members;
+        lookupSerial++;
+        fflogsResults.Clear();
+        tomestoneResults.Clear();
+        fflogsLoading = false;
+        tomestoneLoading = false;
     }
 
     private async Task LookUpFFLogsAsync(IReadOnlyList<PartyMemberInfo> party, string? dutyName, int serial)
@@ -88,8 +86,13 @@ public partial class PartyListWindow
         var results = new Dictionary<int, TomestoneCharacterInfo?>();
         try
         {
-            var infos = await Task.WhenAll(party.Select(member =>
-                plugin.TomestoneService.GetCharacterInfoAsync(member.Name, member.World, dutyName)));
+            var tasks = new Task<TomestoneCharacterInfo?>[party.Count];
+            for (var i = 0; i < party.Count; i++)
+            {
+                tasks[i] = plugin.TomestoneService.GetCharacterInfoAsync(party[i].Name, party[i].World, dutyName);
+            }
+
+            var infos = await Task.WhenAll(tasks);
             for (var i = 0; i < infos.Length; i++)
             {
                 results[i] = infos[i];

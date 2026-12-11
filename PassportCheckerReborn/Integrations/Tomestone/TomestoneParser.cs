@@ -8,22 +8,32 @@ namespace PassportCheckerReborn.Integrations.Tomestone;
 internal static partial class TomestoneParser
 {
     private static readonly string[] EncounterCategories = ["savage", "ultimate", "extremes", "criterion", "chaotic", "quantum"];
-
-    private static readonly string[][] ActivityArrayPaths = [["results"], ["data"], ["data", "paginator", "data"]];
+    private const int GraphPageSize = 1_000;
 
     [GeneratedRegex(@"[^a-z0-9\s-]")]
     private static partial Regex SlugStripRegex();
 
-    public static string? ParseProgPointFromGraph(JsonElement root)
+    public static bool ParseGraphPage(JsonElement root, TomestoneCharacterInfo info, ref double longest, ref string? previousPage)
     {
         if (!(root.TryGetPath(out var graph, "data", "graph") || root.TryGetPath(out graph, "graph"))
             || graph.ValueKind != JsonValueKind.Array)
         {
-            return ParseDirectProgPoint(root);
+            if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 0)
+            {
+                return false;
+            }
+
+            var progPoint = ParseDirectProgPoint(root) ?? throw new JsonException("Unrecognized Tomestone progression graph.");
+            info.ProgPoint ??= progPoint;
+            return false;
         }
 
-        var longest = 0.0;
-        string? mechanic = null;
+        var hasNextPage = graph.GetArrayLength() == GraphPageSize;
+        if (hasNextPage)
+        {
+            CheckPageAdvanced(graph, ref previousPage);
+        }
+
         foreach (var point in graph.EnumerateArray())
         {
             if (point.GetNumberOrNull("duration") is not { } duration || duration <= longest)
@@ -34,39 +44,82 @@ internal static partial class TomestoneParser
             longest = duration;
             if (point.TryGetPath(out var mechanicEl, "mechanic"))
             {
-                mechanic = FormatMechanic(mechanicEl) ?? mechanic;
+                info.ProgPoint = FormatMechanic(mechanicEl) ?? info.ProgPoint;
             }
         }
 
-        return mechanic;
+        return hasNextPage;
     }
 
-    public static void ParseActivityResponse(TomestoneCharacterInfo info, JsonElement root)
+    public static bool ParseActivityPage(JsonElement root, TomestoneCharacterInfo info, int page, ref string? previousPage)
     {
-        if (root.ValueKind == JsonValueKind.Array)
+        var paginator = root.TryGetPath(out var nested, "data", "paginator") ? nested : root;
+        if (TryGetActivityArray(paginator, out var array))
         {
-            ParseActivityArray(info, root);
-            return;
-        }
-
-        foreach (var path in ActivityArrayPaths)
-        {
-            if (root.TryGetPath(out var array, path) && array.ValueKind == JsonValueKind.Array)
+            var hasNextPage = HasNextActivityPage(paginator, page) ?? (array.GetArrayLength() > 0);
+            if (hasNextPage)
             {
-                ParseActivityArray(info, array);
-                return;
+                CheckPageAdvanced(paginator, ref previousPage);
             }
+
+            ParseActivityArray(info, array);
+            return hasNextPage;
         }
 
-        if ((root.GetNumberOrNull("clears") ?? root.GetNumberOrNull("killsCount")) is { } clears)
+        var clears = root.GetNumberOrNull("clears") ?? root.GetNumberOrNull("killsCount");
+        var bestPercent = root.GetNumberOrNull("bestPercent");
+        if (clears is null && bestPercent is null)
         {
-            info.TotalClears = (int)clears;
+            throw new JsonException("Unrecognized Tomestone activity response.");
         }
 
-        if (root.GetNumberOrNull("bestPercent") is { } bestPercent)
+        AddActivityTotals(info, (int)(clears ?? 0), bestPercent);
+        return false;
+    }
+
+    private static bool TryGetActivityArray(JsonElement root, out JsonElement array)
+    {
+        array = root;
+        return root.ValueKind == JsonValueKind.Array
+            || (root.TryGetPath(out array, "results") || root.TryGetPath(out array, "data"))
+            && array.ValueKind == JsonValueKind.Array;
+    }
+
+    private static bool? HasNextActivityPage(JsonElement paginator, int page)
+    {
+        if (paginator.TryGetPath(out var hasNext, "hasNextPage") && hasNext.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
-            info.BestPercent = bestPercent;
+            return hasNext.GetBoolean();
         }
+
+        var lastPage = paginator.GetNumberOrNull("last_page");
+        if (lastPage is null && paginator.TryGetPath(out var meta, "meta"))
+        {
+            lastPage = meta.GetNumberOrNull("last_page");
+        }
+
+        if (lastPage.HasValue)
+        {
+            return page < lastPage;
+        }
+
+        if (paginator.ValueKind == JsonValueKind.Object && paginator.TryGetProperty("next_page_url", out var next))
+        {
+            return next.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(next.GetString());
+        }
+
+        return null;
+    }
+
+    private static void CheckPageAdvanced(JsonElement array, ref string? previousPage)
+    {
+        var page = array.GetRawText();
+        if (page == previousPage)
+        {
+            throw new JsonException("Tomestone returned the same data for consecutive pages.");
+        }
+
+        previousPage = page;
     }
 
     public static void ParseProfileEncounters(
@@ -153,12 +206,17 @@ internal static partial class TomestoneParser
             }
         }
 
+        AddActivityTotals(info, totalKills, bestPercent);
+    }
+
+    private static void AddActivityTotals(TomestoneCharacterInfo info, int totalKills, double? bestPercent)
+    {
         if (totalKills > 0)
         {
-            info.TotalClears = totalKills;
+            info.TotalClears = (info.TotalClears ?? 0) + totalKills;
         }
 
-        if (bestPercent.HasValue)
+        if (bestPercent.HasValue && (!info.BestPercent.HasValue || bestPercent > info.BestPercent))
         {
             info.BestPercent = bestPercent;
         }

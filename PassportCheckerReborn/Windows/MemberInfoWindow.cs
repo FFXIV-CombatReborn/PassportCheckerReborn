@@ -18,6 +18,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
                ImGuiWindowFlags.AlwaysAutoResize)
 {
     private const float AddonGap = 10f;
+    private const double LookupRevealDuration = 0.22;
 
     private readonly Plugin plugin = plugin;
 
@@ -29,6 +30,9 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
     private int lastListingGeneration = -1;
 
     private Vector2 lastWindowSize = new(300f, 200f);
+    private bool drewResolvingButton;
+    private double? lookupRevealStart;
+    private float lookupReveal = 1f;
 
     protected override unsafe void PreDrawThemed()
     {
@@ -43,6 +47,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         {
             return;
         }
+
+        UpdateLookupReveal();
 
         var viewport = ImGui.GetMainViewport();
         var screenLeft = viewport.Pos.X;
@@ -64,6 +70,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
 
     public override void Draw()
     {
+        drewResolvingButton = false;
         var cfg = Plugin.Configuration;
         var partyFinder = plugin.PartyFinderManager;
 
@@ -87,7 +94,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         var members = partyFinder.CurrentMembers;
         var dutyName = partyFinder.CurrentDutyName;
 
-        OverlayWidgets.Header(FontAwesomeIcon.Users, "Member Info", string.IsNullOrWhiteSpace(dutyName) ? null : dutyName);
+        OverlayWidgets.Header("Member Info", string.IsNullOrWhiteSpace(dutyName) ? null : dutyName);
         ImGui.Dummy(new Vector2(0f, M3.Space1));
 
         if (members.Count == 0)
@@ -97,8 +104,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
             return;
         }
 
-        var hasTomestone = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey();
-        var hasFFLogs = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials();
+        var hasTomestone = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey() && HasMemberResults(members, tomestoneResults, tomestoneLoading);
+        var hasFFLogs = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials() && HasMemberResults(members, fflogsResults, fflogsLoading);
 
         if (OverlayWidgets.BeginMemberTable("##members_table", hasTomestone, hasFFLogs))
         {
@@ -119,59 +126,104 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         lastWindowSize = ImGui.GetWindowSize();
     }
 
+    private static bool HasMemberResults<T>(IReadOnlyList<PartyMemberInfo> members, ConcurrentDictionary<ulong, T?>? results, bool loading)
+        where T : class
+    {
+        if (results == null || results.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (var member in members)
+        {
+            if (!member.IsPrivate && (member.IsResolved || !loading) && results.ContainsKey(member.ContentId))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void UpdateLookupReveal()
+    {
+        var partyFinder = plugin.PartyFinderManager;
+        var cfg = Plugin.Configuration;
+        var now = ImGui.GetTime();
+        if (partyFinder.HasPendingMembers || partyFinder.ListingGeneration != lastListingGeneration
+            || partyFinder.CurrentMembers.Count == 0 || (!cfg.EnableTomestoneIntegration && !cfg.EnableFFLogsIntegrationOverlay))
+        {
+            lookupRevealStart = null;
+        }
+        else if (drewResolvingButton)
+        {
+            lookupRevealStart = now;
+        }
+
+        lookupReveal = lookupRevealStart is { } start
+            ? Math.Clamp((float)((now - start) / LookupRevealDuration), 0f, 1f)
+            : 1f;
+        if (lookupReveal < 1f)
+        {
+            ImGui.SetNextWindowSizeConstraints(new Vector2(lastWindowSize.X, 0f), new Vector2(lastWindowSize.X, float.MaxValue));
+        }
+    }
+
     private void DrawLookupButtons(IReadOnlyList<PartyMemberInfo> members, Configuration cfg)
     {
+        const string resolvingLabel = "Resolving player names";
+        const FontAwesomeIcon resolvingIcon = FontAwesomeIcon.HourglassHalf;
+        var showTomestone = cfg.EnableTomestoneIntegration;
+        var showFFLogs = cfg.EnableFFLogsIntegrationOverlay;
+        var tomestone = OverlayWidgets.TomestoneLookupButton(cfg, tomestoneLoading);
+        var fflogs = OverlayWidgets.FFLogsLookupButton(cfg, fflogsLoading);
+        var tomestoneWidth = showTomestone ? M3Widgets.ButtonWidth(tomestone.Icon, tomestone.Label) : 0f;
+        var fflogsWidth = showFFLogs ? M3Widgets.ButtonWidth(fflogs.Icon, fflogs.Label) : 0f;
+        var gap = showTomestone && showFFLogs ? M3.Space2 : 0f;
+        var servicesWidth = tomestoneWidth + gap + fflogsWidth;
+        var resolvingWidth = M3Widgets.ButtonWidth(resolvingIcon, resolvingLabel);
+        var rowWidth = MathF.Max(resolvingWidth, servicesWidth);
+        var origin = ImGui.GetCursorScreenPos();
+        var alpha = ImGui.GetStyle().Alpha;
         var resolving = plugin.PartyFinderManager.HasPendingMembers;
+        var reveal = resolving ? 0f : lookupReveal * lookupReveal * (3f - 2f * lookupReveal);
+        var travel = 1f - (1f - reveal) * (1f - reveal) * (1f - reveal);
+        var transitioning = lookupReveal < 1f;
 
-        if (cfg.EnableTomestoneIntegration)
+        if (reveal < 1f)
         {
-            var hasKey = cfg.HasTomestoneKey();
-            var tooltip = !hasKey
-                ? "Add your Tomestone API key in Settings → Tomestone."
-                : LookupTooltip("Tomestone", resolving, tomestoneLoading);
-            if (LookupButton("##ts_all", "Tomestone", hasKey, "Tomestone API Key Needed", resolving, tomestoneLoading, tooltip))
+            using var opacity = ImRaii.PushStyle(ImGuiStyleVar.Alpha, alpha * (1f - reveal));
+            M3Widgets.Button("##resolving_names", resolvingLabel, M3ButtonStyle.Tonal, resolvingIcon, resolvingWidth, enabled: false);
+        }
+
+        if (reveal > 0f)
+        {
+            using var disabled = ImRaii.Disabled(transitioning);
+            using var opacity = ImRaii.PushStyle(ImGuiStyleVar.Alpha, alpha * reveal);
+            if (showTomestone && DrawServiceButton("##ts_all", tomestone, tomestoneWidth, 0f))
             {
                 tomestoneLoading = true;
                 tomestoneResults = new ConcurrentDictionary<ulong, TomestoneCharacterInfo?>();
                 _ = FetchTomestoneAsync([.. members], tomestoneResults);
             }
 
-            if (cfg.EnableFFLogsIntegrationOverlay)
-            {
-                ImGui.SameLine(0f, M3.Space2);
-            }
-        }
-
-        if (cfg.EnableFFLogsIntegrationOverlay)
-        {
-            var hasCredentials = cfg.HasFFLogsCredentials();
-            var tooltip = !hasCredentials
-                ? "Add your FFLogs API client in Settings → FFLogs."
-                : LookupTooltip("FFLogs", resolving, fflogsLoading);
-            if (LookupButton("##ff_all", "FFLogs", hasCredentials, "FFLogs API Key Needed", resolving, fflogsLoading, tooltip))
+            if (showFFLogs && DrawServiceButton("##ff_all", fflogs, fflogsWidth, (tomestoneWidth + gap) * travel))
             {
                 fflogsLoading = true;
                 fflogsResults = new ConcurrentDictionary<ulong, EncounterParseResult?>();
                 _ = FetchFFLogsAsync([.. members], fflogsResults);
             }
         }
-    }
 
-    private static bool LookupButton(string id, string name, bool configured, string unconfiguredLabel, bool resolving, bool loading, string tooltip)
-    {
-        var (label, icon) = !configured ? (unconfiguredLabel, FontAwesomeIcon.Key)
-            : loading ? (name, FontAwesomeIcon.HourglassHalf)
-            : resolving ? ($"{name} (resolving…)", FontAwesomeIcon.HourglassHalf)
-            : (name, FontAwesomeIcon.Search);
+        ImGui.SetCursorScreenPos(origin);
+        ImGui.Dummy(new Vector2(rowWidth, M3Widgets.ButtonHeight));
+        drewResolvingButton = resolving;
 
-        return M3Widgets.Button(id, label, M3ButtonStyle.Tonal, icon, enabled: configured && !resolving && !loading, tooltip: tooltip);
-    }
-
-    private static string LookupTooltip(string name, bool resolving, bool loading)
-    {
-        return resolving ? "Waiting for player names to be resolved…"
-            : loading ? $"Looking up {name} data for all players…"
-            : $"Look up {name} data for all players";
+        bool DrawServiceButton(string id, OverlayWidgets.LookupButton button, float width, float offsetX)
+        {
+            ImGui.SetCursorScreenPos(origin + new Vector2(offsetX, 0f));
+            return button.Draw(id, width, transitioning);
+        }
     }
 
     private void DrawMemberRow(PartyMemberInfo member, int index, Configuration cfg, bool hasTomestone, bool hasFFLogs)

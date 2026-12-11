@@ -22,7 +22,6 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
     private readonly Plugin plugin = plugin;
 
     private IReadOnlyList<PartyMemberInfo> members = [];
-    private int membersVersion = -1;
 
     private Dictionary<int, EncounterParseResult?> fflogsResults = [];
     private Dictionary<int, TomestoneCharacterInfo?> tomestoneResults = [];
@@ -30,11 +29,11 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
     private bool tomestoneLoading;
 
     private int lookupSerial;
+    private (int MembersVersion, string? TomestoneDuty, string? FFLogsDuty)? lookupContext;
 
     private int selectedDutyIndex;
 
     private Vector2 lastWindowSize = new(310, 200);
-    private float lastContentWidth;
 
     public override unsafe bool DrawConditions()
     {
@@ -114,111 +113,65 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
     public override void Draw()
     {
         var cfg = Plugin.Configuration;
-        var monitor = plugin.PartyMonitor;
-
-        if (monitor.Members.Count == 0)
+        UpdateLookupContext();
+        if (members.Count == 0)
         {
             OverlayWidgets.EmptyState(FontAwesomeIcon.HourglassHalf, "Waiting for party data…");
             return;
         }
 
-        if (monitor.Version != membersVersion)
+        var dutyName = TomestoneDutyName;
+        if (OverlayWidgets.PartyHeader(string.IsNullOrWhiteSpace(dutyName) ? null : dutyName,
+                "Hide the party list overlay. Turn it back on in settings or with /pcrparty."))
         {
-            membersVersion = monitor.Version;
-            members = monitor.Members;
-            StartLookups(cfg);
-        }
-
-        var contentStartX = ImGui.GetCursorScreenPos().X;
-        if (!DrawHeader(cfg, contentStartX, out var contentRight))
-        {
+            cfg.ShowPartyListOverlay = false;
+            cfg.Save();
             return;
         }
 
         ImGui.Dummy(new Vector2(0f, M3.Space1));
-        contentRight = MathF.Max(contentRight, DrawMemberTable(cfg));
+        DrawMemberTable(cfg);
 
-        if (fflogsLoading || tomestoneLoading)
+        ImGui.Dummy(new Vector2(0f, M3.Space1));
+        if (OverlayWidgets.DutySelector("##party_duty_select", ref selectedDutyIndex, DutyNames))
         {
-            ImGui.Dummy(new Vector2(0f, M3.Space1));
-            OverlayWidgets.StatusLine(FontAwesomeIcon.HourglassHalf,
-                fflogsLoading && tomestoneLoading ? "Loading FFLogs & Tomestone data…"
-                : fflogsLoading ? "Loading FFLogs data…"
-                : "Loading Tomestone data…");
-            contentRight = MathF.Max(contentRight, ImGui.GetItemRectMax().X);
+            UpdateLookupContext();
         }
 
         ImGui.Dummy(new Vector2(0f, M3.Space1));
-        if (DrawDutySelector(out var selectorRight))
+        var (tomestone, fflogs) = OverlayWidgets.LookupButtons(cfg, tomestoneLoading, fflogsLoading);
+        if (tomestone)
         {
-            StartLookups(cfg);
+            tomestoneResults.Clear();
+            tomestoneLoading = true;
+            _ = LookUpTomestoneAsync(members, TomestoneDutyName, lookupSerial);
         }
 
-        contentRight = MathF.Max(contentRight, selectorRight);
+        if (fflogs)
+        {
+            fflogsResults.Clear();
+            fflogsLoading = true;
+            _ = LookUpFFLogsAsync(members, FFLogsDutyName, lookupSerial);
+        }
 
-        lastContentWidth = MathF.Floor(contentRight - contentStartX);
         lastWindowSize = ImGui.GetWindowSize();
     }
 
-    private bool DrawHeader(Configuration cfg, float contentStartX, out float contentRight)
+    private void DrawMemberTable(Configuration cfg)
     {
-        var dutyName = TomestoneDutyName;
-        OverlayWidgets.Header(FontAwesomeIcon.UserFriends, "Party Members", string.IsNullOrWhiteSpace(dutyName) ? null : dutyName);
-        var headerMin = ImGui.GetItemRectMin();
-        var headerMax = ImGui.GetItemRectMax();
-        contentRight = headerMax.X;
-
-        var buttonSize = M3.FitText(26f, 4f);
-        ImGui.SameLine();
-        var buttonX = MathF.Max(ImGui.GetCursorScreenPos().X, contentStartX + lastContentWidth - buttonSize);
-        ImGui.SetCursorScreenPos(new Vector2(buttonX, headerMin.Y + ((headerMax.Y - headerMin.Y - buttonSize) * 0.5f)));
-
-        if (M3Widgets.IconButton("##hide_party_overlay", FontAwesomeIcon.EyeSlash,
-                "Hide the party list overlay. Turn it back on in settings or with /pcrparty.", diameter: buttonSize))
-        {
-            cfg.ShowPartyListOverlay = false;
-            cfg.Save();
-            return false;
-        }
-
-        return true;
-    }
-
-    private bool DrawDutySelector(out float right)
-    {
-        const string label = "Duty";
-        var width = 320f * M3.Scale;
-        var start = ImGui.GetCursorScreenPos();
-        var labelSize = ImGui.CalcTextSize(label);
-
-        ImGui.GetWindowDrawList().AddText(
-            new Vector2(start.X, start.Y + ((M3Widgets.ComboHeight - labelSize.Y) * 0.5f)),
-            M3.U32(OverlayWidgets.Muted), label);
-
-        var comboX = start.X + labelSize.X + M3.Space2;
-        ImGui.SetCursorScreenPos(new Vector2(comboX, start.Y));
-        right = comboX + width;
-        return M3Widgets.Combo("##party_duty_select", ref selectedDutyIndex, DutyNames, width);
-    }
-
-    private float DrawMemberTable(Configuration cfg)
-    {
-        var hasTomestone = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey();
-        var hasFFLogs = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials();
+        var hasTomestone = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey() && tomestoneResults.Count > 0;
+        var hasFFLogs = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials() && fflogsResults.Count > 0;
         if (!OverlayWidgets.BeginMemberTable("##PartyMemberTable", hasTomestone, hasFFLogs))
         {
-            return 0f;
+            return;
         }
 
-        var right = ImGui.GetItemRectMax().X;
         for (var i = 0; i < members.Count; i++)
         {
             DrawMemberRow(members[i], i, cfg, hasTomestone, hasFFLogs);
-            right = MathF.Max(right, ImGui.GetItemRectMax().X);
         }
 
         ImGui.EndTable();
-        return right;
     }
 
     private void DrawMemberRow(PartyMemberInfo member, int index, Configuration cfg, bool hasTomestone, bool hasFFLogs)
@@ -250,10 +203,6 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
             {
                 OverlayWidgets.TomestoneCell(tomestone);
             }
-            else
-            {
-                OverlayWidgets.Pending();
-            }
         }
 
         if (hasFFLogs)
@@ -262,10 +211,6 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
             if (fflogsResults.TryGetValue(index, out var fflogs))
             {
                 OverlayWidgets.FFLogsCell(fflogs, member);
-            }
-            else
-            {
-                OverlayWidgets.Pending();
             }
         }
     }

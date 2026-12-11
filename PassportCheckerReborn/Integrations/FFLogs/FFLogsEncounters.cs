@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace PassportCheckerReborn.Integrations.FFLogs;
 
@@ -55,8 +54,18 @@ internal static class FFLogsEncounters
         ["AAC Heavyweight M4 (Savage)"] = (104, 105),
     };
 
-    private static readonly Dictionary<int, int> DifficultyByEncounter =
-        Encounters.Values.ToDictionary(encounter => encounter.EncounterId, encounter => encounter.Difficulty);
+    private static readonly Dictionary<int, int> DifficultyByEncounter = BuildDifficultyByEncounter();
+
+    private static Dictionary<int, int> BuildDifficultyByEncounter()
+    {
+        var difficulties = new Dictionary<int, int>(Encounters.Count);
+        foreach (var encounter in Encounters.Values)
+        {
+            difficulties[encounter.EncounterId] = encounter.Difficulty;
+        }
+
+        return difficulties;
+    }
 
     public static IEnumerable<string> SupportedDutyNames => Encounters.Keys;
 

@@ -10,7 +10,11 @@ public record EncounterParseResult(
 {
     public static readonly EncounterParseResult NoLogs = new(false, true, 0, null, null, null);
     public static readonly EncounterParseResult NotFound = NoLogs with { CharacterNotFound = true };
+    public static readonly EncounterParseResult Failed = NoLogs with { LookupFailed = true };
     public bool CharacterNotFound { get; init; }
+    public bool LookupFailed { get; init; }
+    public bool Phase1LookupFailed { get; init; }
+    public bool Phase2LookupFailed { get; init; }
     public double? Phase1BestParse { get; init; }
     public double? Phase2BestParse { get; init; }
     public double? Phase1LowestBossHpPct { get; init; }

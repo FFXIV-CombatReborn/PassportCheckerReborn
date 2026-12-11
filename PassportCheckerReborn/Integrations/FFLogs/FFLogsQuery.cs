@@ -2,7 +2,7 @@ using Lumina.Excel.Sheets;
 using PassportCheckerReborn.Players;
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Text;
 using System.Threading;
 
 namespace PassportCheckerReborn.Integrations.FFLogs;
@@ -27,8 +27,21 @@ internal static class FFLogsQuery
 
     public static string BuildCharacterQuery(Dictionary<int, string> selectors, string fields)
     {
-        var characters = string.Join(" ", selectors.Select(selector => $"p{selector.Key}: {selector.Value} {{ {fields} }}"));
-        return $"{{ characterData {{ {characters} }} }}";
+        var sb = new StringBuilder("{ characterData { ");
+        var first = true;
+        foreach (var selector in selectors)
+        {
+            if (!first)
+            {
+                sb.Append(' ');
+            }
+
+            first = false;
+            sb.Append($"p{selector.Key}: {selector.Value} {{ {fields} }}");
+        }
+
+        sb.Append(" } }");
+        return sb.ToString();
     }
 
     public static string EncounterArguments(int encounterId)
