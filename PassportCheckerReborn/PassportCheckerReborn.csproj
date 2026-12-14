@@ -48,7 +48,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <AdditionalFiles Include="BannedSymbols.txt" />
-    <PackageReference Include="RebornMaterial" Version="7.5.8.15" />
+    <PackageReference Include="RebornMaterial" Version="7.5.8.18" />
   </ItemGroup>
 
     <!-- Keep referenced DLLs out of the output: Dalamud provides everything else the plugin uses. -->
