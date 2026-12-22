@@ -60,7 +60,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         var screenRight = viewport.Pos.X + viewport.Size.X;
         var top = viewport.Pos.Y + addon->Y;
 
-        if (Plugin.Configuration.ShowOverlayOnLeftSide)
+        if (Plugin.Configuration.Overlays.OnLeftSide)
         {
             var right = MathF.Min(MathF.Max(screenLeft + addon->X - AddonGap, screenLeft + lastWindowSize.X), screenRight);
             ImGui.SetNextWindowPos(new Vector2(right, top), ImGuiCond.Always, new Vector2(1f, 0f));
@@ -88,7 +88,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
             tomestoneLoading = false;
         }
 
-        if (cfg.OnlyShowOverlayForHighEndDuties
+        if (cfg.Overlays.HighEndOnly
             && !partyFinder.IsHighEndDuty
             && (partyFinder.CurrentDutyId > 0 || !string.IsNullOrEmpty(partyFinder.CurrentDutyName)))
         {
@@ -109,8 +109,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
             return;
         }
 
-        var hasTomestone = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey() && HasMemberResults(members, tomestoneResults, tomestoneLoading);
-        var hasFFLogs = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials() && HasMemberResults(members, fflogsResults, fflogsLoading);
+        var hasTomestone = cfg.Tomestone.Enabled && cfg.Tomestone.HasKey && HasMemberResults(members, tomestoneResults, tomestoneLoading);
+        var hasFFLogs = cfg.FFLogs.Enabled && cfg.FFLogs.HasCredentials && HasMemberResults(members, fflogsResults, fflogsLoading);
 
         if (OverlayWidgets.BeginMemberTable("##members_table", hasTomestone, hasFFLogs))
         {
@@ -122,7 +122,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
             ImGui.EndTable();
         }
 
-        if (cfg.EnableTomestoneIntegration || cfg.EnableFFLogsIntegrationOverlay)
+        if (cfg.Tomestone.Enabled || cfg.FFLogs.Enabled)
         {
             ImGui.Dummy(new Vector2(0f, M3.Space1));
             DrawLookupButtons(members, cfg);
@@ -156,7 +156,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         var cfg = Plugin.Configuration;
         var now = ImGui.GetTime();
         if (partyFinder.HasPendingMembers || partyFinder.ListingGeneration != lastListingGeneration
-            || partyFinder.CurrentMembers.Count == 0 || (!cfg.EnableTomestoneIntegration && !cfg.EnableFFLogsIntegrationOverlay))
+            || partyFinder.CurrentMembers.Count == 0 || (!cfg.Tomestone.Enabled && !cfg.FFLogs.Enabled))
         {
             lookupRevealStart = null;
         }
@@ -178,8 +178,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
     {
         const string resolvingLabel = "Resolving player names";
         const FontAwesomeIcon resolvingIcon = FontAwesomeIcon.HourglassHalf;
-        var showTomestone = cfg.EnableTomestoneIntegration;
-        var showFFLogs = cfg.EnableFFLogsIntegrationOverlay;
+        var showTomestone = cfg.Tomestone.Enabled;
+        var showFFLogs = cfg.FFLogs.Enabled;
         var tomestone = OverlayWidgets.TomestoneLookupButton(cfg, tomestoneLoading);
         var fflogs = OverlayWidgets.FFLogsLookupButton(cfg, fflogsLoading);
         var tomestoneWidth = showTomestone ? M3Widgets.ButtonWidth(tomestone.Icon, tomestone.Label) : 0f;
@@ -236,16 +236,16 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         ImGui.TableNextRow();
         using var id = ImRaii.PushId(index);
 
-        var isKnown = cfg.SpecialBorderColorForKnownPlayers
+        var isKnown = cfg.Overlays.HighlightKnownPlayers
             && plugin.PartyFinderManager.IsKnownPlayer(member.Name, member.World);
         if (isKnown)
         {
-            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.ColorConvertFloat4ToU32(cfg.KnownPlayerBorderColor with { W = 0.18f }));
+            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.ColorConvertFloat4ToU32(cfg.Overlays.KnownPlayerColor with { W = 0.18f }));
         }
 
         ImGui.TableSetColumnIndex(0);
 
-        if (cfg.ShowPartyJobIcons && !string.IsNullOrWhiteSpace(member.JobAbbreviation))
+        if (cfg.Overlays.ShowJobIcons && !string.IsNullOrWhiteSpace(member.JobAbbreviation))
         {
             OverlayWidgets.JobIcon(member.JobAbbreviation);
             ImGui.SameLine();
@@ -255,7 +255,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         switch (member.NameState)
         {
             case MemberNameState.Private:
-                ImGui.TextColored(OverlayWidgets.Muted, $"Private Player {index + 1}");
+                OverlayWidgets.MutedText($"Private Player {index + 1}");
                 ImGui.SameLine();
                 M3Badge.Draw("Private", M3.Scheme.OnSurfaceVariant, "Adventure plate is hidden or unavailable");
                 break;
@@ -270,8 +270,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
 
             default:
                 OverlayWidgets.PlayerLink(
-                    cfg.ShowResolvedPlayerNames ? $"{member.Name}@{member.World}" : $"Player {index + 1}",
-                    member, isKnown ? cfg.KnownPlayerBorderColor : null);
+                    cfg.Overlays.ShowResolvedNames ? $"{member.Name}@{member.World}" : $"Player {index + 1}",
+                    member, isKnown ? cfg.Overlays.KnownPlayerColor : null);
                 break;
         }
 

@@ -1,8 +1,8 @@
+using PassportCheckerReborn.Config;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace PassportCheckerReborn.Players;
 
@@ -10,14 +10,13 @@ public sealed class CidCache : IDisposable
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromDays(1);
 
-    private readonly string filePath;
+    private readonly ConfigSiblingFile file;
     private readonly Dictionary<ulong, CidCacheEntry> entries = [];
     private bool dirty;
-    private Task writeTask = Task.CompletedTask;
 
     public CidCache()
     {
-        filePath = Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "cid_cache.json");
+        file = new ConfigSiblingFile(Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "cid_cache.json"), 1, "saved player names", Serialize);
         Load();
     }
 
@@ -56,66 +55,42 @@ public sealed class CidCache : IDisposable
 
     public void Save()
     {
-        if (!dirty)
+        if (dirty)
         {
-            return;
+            dirty = false;
+            file.MarkChanged();
         }
+    }
 
-        dirty = false;
-
-        var snapshot = new Dictionary<string, CidCacheEntry>(entries.Count);
-        foreach (var (id, entry) in entries)
-        {
-            snapshot[id.ToString()] = entry;
-        }
-
-        writeTask = writeTask.ContinueWith(_ => Write(snapshot), TaskScheduler.Default);
+    public void Update(long now)
+    {
+        file.Update(now);
     }
 
     public void Dispose()
     {
         Save();
-        writeTask.Wait();
+        file.Flush();
     }
 
-    private void Write(Dictionary<string, CidCacheEntry> snapshot)
+    private string Serialize()
     {
-        try
-        {
-            File.WriteAllText(filePath, JsonSerializer.Serialize(snapshot));
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.Warning(ex, "[CidCache] Failed to save.");
-        }
+        return JsonSerializer.Serialize(entries);
     }
 
     private void Load()
     {
-        try
+        if (file.Load<Dictionary<string, CidCacheEntry>>() is not { } saved)
         {
-            if (!File.Exists(filePath))
-            {
-                return;
-            }
-
-            var saved = JsonSerializer.Deserialize<Dictionary<string, CidCacheEntry>>(File.ReadAllText(filePath));
-            if (saved == null)
-            {
-                return;
-            }
-
-            foreach (var (key, entry) in saved)
-            {
-                if (ulong.TryParse(key, out var contentId) && contentId != 0)
-                {
-                    entries[contentId] = entry;
-                }
-            }
+            return;
         }
-        catch (Exception ex)
+
+        foreach (var (key, entry) in saved)
         {
-            Plugin.Log.Warning(ex, "[CidCache] Failed to load.");
+            if (ulong.TryParse(key, out var contentId) && contentId != 0 && !string.IsNullOrEmpty(entry?.Name))
+            {
+                entries[contentId] = entry;
+            }
         }
     }
 }

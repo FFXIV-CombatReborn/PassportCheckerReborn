@@ -27,7 +27,7 @@ public sealed class BlacklistMonitor : IDisposable
 
     public bool IsBlacklisted(string name, string world)
     {
-        if (!Plugin.Configuration.EnableBlacklistFeature || string.IsNullOrEmpty(name))
+        if (!Plugin.Configuration.Overlays.FlagBlacklisted || string.IsNullOrEmpty(name))
         {
             return false;
         }

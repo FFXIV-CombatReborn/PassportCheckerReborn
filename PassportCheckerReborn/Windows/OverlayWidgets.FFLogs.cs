@@ -52,7 +52,7 @@ internal static partial class OverlayWidgets
         {
             if (result.CurrentJobBestParse.HasValue)
             {
-                ImGui.TextColored(ParseColor(result.CurrentJobBestParse.Value),
+                ImGui.TextColored(M3.TextColor(ParseColor(result.CurrentJobBestParse.Value)),
                     $"Cleared {result.TotalKills}x {result.CurrentJobBestParse.Value:F0}%");
             }
             else
@@ -96,21 +96,21 @@ internal static partial class OverlayWidgets
                 return;
             }
 
-            ImGui.TextColored(s.Success, $"Cleared {result.TotalKills}x");
+            ImGui.TextColored(M3.TextColor(s.Success), $"Cleared {result.TotalKills}x");
             ImGui.SameLine();
             MutedText("P1");
             ImGui.SameLine();
-            ImGui.TextColored(ParseColor(p1.Value), $"{p1.Value:F0}%");
+            ImGui.TextColored(M3.TextColor(ParseColor(p1.Value)), $"{p1.Value:F0}%");
             ImGui.SameLine();
             MutedText("P2");
             ImGui.SameLine();
-            ImGui.TextColored(ParseColor(p2.Value), $"{p2.Value:F0}%");
+            ImGui.TextColored(M3.TextColor(ParseColor(p2.Value)), $"{p2.Value:F0}%");
             return;
         }
 
         if (p1.HasValue)
         {
-            ImGui.TextColored(ParseColor(p1.Value), $"P1 {p1.Value:F0}%");
+            ImGui.TextColored(M3.TextColor(ParseColor(p1.Value)), $"P1 {p1.Value:F0}%");
         }
         else if (result.Phase1LowestBossHpPct.HasValue)
         {
@@ -129,7 +129,7 @@ internal static partial class OverlayWidgets
         }
         else if (p2.HasValue)
         {
-            ImGui.TextColored(ParseColor(p2.Value), $"P2 {p2.Value:F0}%");
+            ImGui.TextColored(M3.TextColor(ParseColor(p2.Value)), $"P2 {p2.Value:F0}%");
         }
         else
         {
@@ -140,7 +140,7 @@ internal static partial class OverlayWidgets
     private static void DrawBestPull(string prefix, double fightPercentLeft, bool incomplete)
     {
         var label = incomplete ? "Best known pull" : "Best pull";
-        ImGui.TextColored(M3.Scheme.Warning, $"{prefix}{label} {fightPercentLeft:F1}% left");
+        ImGui.TextColored(M3.TextColor(M3.Scheme.Warning), $"{prefix}{label} {fightPercentLeft:F1}% left");
         if (ImGui.IsItemHovered())
         {
             M3Tooltip.Show(incomplete
@@ -163,7 +163,7 @@ internal static partial class OverlayWidgets
 
     private static void DrawLatestZoneAverage(double average, string label)
     {
-        ImGui.TextColored(ParseColor(average), $"{label} {average:F1}%");
+        ImGui.TextColored(M3.TextColor(ParseColor(average)), $"{label} {average:F1}%");
         if (ImGui.IsItemHovered())
         {
             M3Tooltip.Show("FF Logs uses the latest unfrozen zone and its latest partition.");
@@ -190,10 +190,10 @@ internal static partial class OverlayWidgets
         }
         else
         {
-            ImGui.TextColored(M3.Scheme.Tertiary, $"[{result.BestParseJobAbbreviation}]");
+            ImGui.TextColored(M3.TextColor(M3.Scheme.Tertiary), $"[{result.BestParseJobAbbreviation}]");
         }
 
         ImGui.SameLine();
-        ImGui.TextColored(ParseColor(result.BestParse.Value), $"{result.BestParse.Value:F0}%");
+        ImGui.TextColored(M3.TextColor(ParseColor(result.BestParse.Value)), $"{result.BestParse.Value:F0}%");
     }
 }

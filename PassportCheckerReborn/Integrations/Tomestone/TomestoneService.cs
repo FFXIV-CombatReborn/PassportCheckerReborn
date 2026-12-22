@@ -195,7 +195,7 @@ public sealed class TomestoneService : IDisposable
     private static HttpRequestMessage CreateRequest(string url)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);
-        var apiKey = Plugin.Configuration.TomestoneApiKey;
+        var apiKey = Plugin.Configuration.Tomestone.ApiKey;
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
