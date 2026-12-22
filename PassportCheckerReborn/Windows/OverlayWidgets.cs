@@ -15,7 +15,7 @@ internal static partial class OverlayWidgets
         ImGuiTableFlags.BordersInnerH |
         ImGuiTableFlags.SizingFixedFit;
 
-    public static Vector4 Muted => M3.Alpha(M3.Scheme.OnSurfaceVariant, 0.85f);
+    private static Vector4 Muted => M3.Scheme.OnSurfaceVariant;
 
     public static void Header(string title, string? subtitle)
     {
@@ -46,12 +46,12 @@ internal static partial class OverlayWidgets
         var textY = start.Y + ((height - textHeight) * 0.5f);
         using (ImRaii.PushFont(M3.TitleMedium))
         {
-            drawList.AddText(new Vector2(textX, textY), M3.U32(s.OnSurface), title);
+            drawList.AddText(new Vector2(textX, textY), M3.TextU32(s.OnSurface), title);
         }
 
         if (subtitleSize.Y > 0f)
         {
-            drawList.AddText(new Vector2(textX, textY + titleSize.Y + lineGap), M3.U32(Muted), subtitle);
+            drawList.AddText(new Vector2(textX, textY + titleSize.Y + lineGap), M3.TextU32(Muted), subtitle);
         }
     }
 
@@ -63,7 +63,7 @@ internal static partial class OverlayWidgets
 
         if (!string.IsNullOrEmpty(detail))
         {
-            using var color = ImRaii.PushColor(ImGuiCol.Text, Muted);
+            using var color = ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(Muted));
             ImGui.TextUnformatted(detail);
         }
     }
@@ -89,7 +89,7 @@ internal static partial class OverlayWidgets
         var origin = ImGui.GetCursorScreenPos();
         var labelSize = ImGui.CalcTextSize(label);
         var labelY = origin.Y + ((M3Widgets.ComboHeight - labelSize.Y) * 0.5f);
-        ImGui.GetWindowDrawList().AddText(new Vector2(origin.X, labelY), M3.U32(Muted), label);
+        ImGui.GetWindowDrawList().AddText(new Vector2(origin.X, labelY), M3.TextU32(Muted), label);
         ImGui.SetCursorScreenPos(origin + new Vector2(labelSize.X + M3.Space2, 0f));
         return M3Widgets.Combo(id, ref dutyIndex, duties, 320f * M3.Scale);
     }
@@ -103,22 +103,22 @@ internal static partial class OverlayWidgets
     }
 
     public static LookupButton TomestoneLookupButton(Configuration cfg, bool loading) =>
-        CreateLookupButton("Tomestone", cfg.HasTomestoneKey(), "Tomestone API Key Needed", loading,
+        CreateLookupButton("Tomestone", cfg.Tomestone.HasKey, "Tomestone API Key Needed", loading,
             "Add your Tomestone API key in Settings → Tomestone.");
 
     public static LookupButton FFLogsLookupButton(Configuration cfg, bool loading) =>
-        CreateLookupButton("FFLogs", cfg.HasFFLogsCredentials(), "FFLogs API Key Needed", loading,
+        CreateLookupButton("FFLogs", cfg.FFLogs.HasCredentials, "FFLogs API Key Needed", loading,
             "Add your FFLogs API client in Settings → FFLogs.");
 
     public static (bool Tomestone, bool FFLogs) LookupButtons(Configuration cfg, bool tomestoneLoading = false, bool fflogsLoading = false)
     {
-        var tomestone = cfg.EnableTomestoneIntegration && TomestoneLookupButton(cfg, tomestoneLoading).Draw("##ts_all");
-        if (cfg.EnableTomestoneIntegration && cfg.EnableFFLogsIntegrationOverlay)
+        var tomestone = cfg.Tomestone.Enabled && TomestoneLookupButton(cfg, tomestoneLoading).Draw("##ts_all");
+        if (cfg.Tomestone.Enabled && cfg.FFLogs.Enabled)
         {
             ImGui.SameLine(0f, M3.Space2);
         }
 
-        var fflogs = cfg.EnableFFLogsIntegrationOverlay && FFLogsLookupButton(cfg, fflogsLoading).Draw("##ff_all");
+        var fflogs = cfg.FFLogs.Enabled && FFLogsLookupButton(cfg, fflogsLoading).Draw("##ff_all");
         return (tomestone, fflogs);
     }
 
@@ -158,7 +158,7 @@ internal static partial class OverlayWidgets
         ImGui.TableNextRow();
         ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ImGuiCol.TableHeaderBg));
         using var font = ImRaii.PushFont(M3.LabelSmall);
-        using var color = ImRaii.PushColor(ImGuiCol.Text, Muted);
+        using var color = ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(Muted));
         foreach (var column in columns)
         {
             if (column != null)
@@ -180,14 +180,14 @@ internal static partial class OverlayWidgets
         }
 
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(M3.Scheme.Tertiary, string.IsNullOrWhiteSpace(jobAbbreviation) ? "?" : jobAbbreviation);
+        ImGui.TextColored(M3.TextColor(M3.Scheme.Tertiary), string.IsNullOrWhiteSpace(jobAbbreviation) ? "?" : jobAbbreviation);
     }
 
     public static void PlayerLink(string text, PartyMemberInfo member, Vector4? color = null)
     {
         var tone = color ?? M3.Scheme.OnSurface;
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(tone, text);
+        ImGui.TextColored(M3.TextColor(tone), text);
 
         if (ImGui.IsItemHovered())
         {
@@ -224,9 +224,9 @@ internal static partial class OverlayWidgets
         ImGui.GetWindowDrawList().AddImage(texture.Handle, min, min + new Vector2(lineHeight));
     }
 
-    private static void MutedText(string text)
+    public static void MutedText(string text)
     {
-        ImGui.TextColored(Muted, text);
+        ImGui.TextColored(M3.TextColor(Muted), text);
     }
 
     private static IDalamudTextureWrap? GetIconTexture(uint iconId)

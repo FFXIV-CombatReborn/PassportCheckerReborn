@@ -1,3 +1,4 @@
+using PassportCheckerReborn.Config;
 using System.Numerics;
 
 namespace PassportCheckerReborn.Windows;
@@ -6,54 +7,57 @@ public partial class SettingsWindow
 {
     private const string TomestoneAccountUrl = "https://tomestone.gg/profile/account";
 
-    private string tomestoneApiKeyInput = Plugin.Configuration.TomestoneApiKey;
+    private string tomestoneApiKeyInput = Plugin.Configuration.Tomestone.ApiKey;
     private bool tomestoneGuideExpanded;
+
+    private static readonly ConfigSetting<string> TomestoneKey = ConfigSchema.Get<string>(TomestoneConfig.Node, nameof(TomestoneConfig.ApiKey));
+
+    private M3SettingsPage BuildTomestonePage()
+    {
+        return new M3SettingsPage("tomestone", "Tomestone", FontAwesomeIcon.Gem, "Prog points and clears from Tomestone.gg",
+            new M3SettingsGroup("integration", "Integration", FontAwesomeIcon.Gem, null,
+                Toggle(ConfigSchema.Get<bool>(TomestoneConfig.Node, nameof(TomestoneConfig.Enabled)))),
+            new M3SettingsGroup("key", "API access", FontAwesomeIcon.Key, "Sent with each lookup.",
+                Entry(TomestoneKey, () => SettingRows.Input(TomestoneKey, ref tomestoneApiKeyInput, "Paste your access token", 256, true)),
+                new M3SettingsEntry("Save API key", DrawTomestoneSave)));
+    }
+
+    internal void SyncTomestoneKey()
+    {
+        tomestoneApiKeyInput = Configuration.Tomestone.ApiKey;
+    }
+
+    private void DrawTomestoneSave()
+    {
+        var s = M3.Scheme;
+        BeginActionRow();
+        if (M3Widgets.Button("##tomestone_save", "Save", M3ButtonStyle.Filled, FontAwesomeIcon.Save))
+        {
+            tomestoneApiKeyInput = tomestoneApiKeyInput.Trim();
+            SettingRows.StoreInput(TomestoneKey, tomestoneApiKeyInput);
+        }
+
+        if (tomestoneApiKeyInput != Configuration.Tomestone.ApiKey)
+        {
+            StatusLine(FontAwesomeIcon.PencilAlt, "Unsaved changes.", s.Warning);
+        }
+        else if (Configuration.Tomestone.HasKey)
+        {
+            StatusLine(FontAwesomeIcon.CheckCircle, "API key saved.", s.Success);
+        }
+    }
 
     private void DrawTomestonePage()
     {
-        var cfg = Configuration;
         var s = M3.Scheme;
-
-        if (cfg.EnableTomestoneIntegration && !cfg.HasTomestoneKey())
+        if (Configuration.Tomestone is { Enabled: true, HasKey: false })
         {
             M3Widgets.Banner("##tomestone_missing", "Tomestone is turned on, but no API key is saved yet. Add one below.",
                 M3Severity.Warning, FontAwesomeIcon.ExclamationTriangle);
             ImGui.Dummy(new Vector2(0f, M3.Space2));
         }
 
-        using (M3Card.Begin("tomestone_integration", "Integration", FontAwesomeIcon.Gem))
-        {
-            var enabled = cfg.EnableTomestoneIntegration;
-            if (M3Widgets.RowSwitch("Show Tomestone data in overlays", ref enabled,
-                    "Adds a Tomestone column with prog points and clears. In the member info overlay, click Tomestone to look up the listing's duty."))
-            {
-                cfg.EnableTomestoneIntegration = enabled;
-                cfg.Save();
-            }
-        }
-
-        using (M3Card.Begin("tomestone_key", "API access", FontAwesomeIcon.Key,
-                   subtitle: "Your Tomestone.gg access token, sent with each lookup."))
-        {
-            _ = M3Widgets.RowText("API key###tomestone_api_key", ref tomestoneApiKeyInput, "Paste your access token", password: true);
-
-            BeginActionRow();
-            if (M3Widgets.Button("##tomestone_save", "Save", M3ButtonStyle.Filled, FontAwesomeIcon.Save))
-            {
-                tomestoneApiKeyInput = tomestoneApiKeyInput.Trim();
-                cfg.TomestoneApiKey = tomestoneApiKeyInput;
-                cfg.Save();
-            }
-
-            if (tomestoneApiKeyInput != cfg.TomestoneApiKey)
-            {
-                StatusLine(FontAwesomeIcon.PencilAlt, "Unsaved changes.", s.Warning);
-            }
-            else if (cfg.HasTomestoneKey())
-            {
-                StatusLine(FontAwesomeIcon.CheckCircle, "API key saved.", s.Success);
-            }
-        }
+        tomestonePage.Draw();
 
         using var guide = M3ExpandableCard.Begin("tomestone_guide", "How to get an API key", ref tomestoneGuideExpanded,
                    FontAwesomeIcon.QuestionCircle);

@@ -55,7 +55,7 @@ public sealed class JobFilterTweak : IDisposable
     private void OnReceiveListing(IPartyFinderListing listing, IPartyFinderListingEventArgs args)
     {
         if (!Active
-            || !Plugin.Configuration.EnableOneClickJobFilter
+            || !Plugin.Configuration.PartyFinder.JobFilterButton
             || listing.Category != DutyCategory.HighEndDuty
             || !TryGetCurrentJobFlag(out var job))
         {

@@ -4,18 +4,20 @@ using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using PassportCheckerReborn.Config;
 using PassportCheckerReborn.Integrations.FFLogs;
 using PassportCheckerReborn.Integrations.Tomestone;
 using PassportCheckerReborn.PartyFinder;
 using PassportCheckerReborn.Players;
 using PassportCheckerReborn.Tweaks;
 using PassportCheckerReborn.Windows;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace PassportCheckerReborn;
 
-public sealed class Plugin : IAsyncDalamudPlugin
+public sealed partial class Plugin : IAsyncDalamudPlugin
 {
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
     [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
@@ -33,6 +35,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IPartyFinderGui PartyFinderGui { get; private set; } = null!;
     [PluginService] internal static IGameInteropProvider GameInteropProvider { get; private set; } = null!;
+    [PluginService] internal static INotificationManager Notifications { get; private set; } = null!;
 
     internal static readonly string Version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "0.0.0.0";
 
@@ -42,11 +45,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
     private const string LogoResource = "PassportCheckerReborn.Resources.PCR_Icon.png";
 
-    internal static Configuration Configuration { get; private set; } = null!;
+    internal static ConfigStore Settings { get; private set; } = null!;
+    internal static Configuration Configuration => Settings.Config;
 
     public readonly WindowSystem WindowSystem = new("PassportCheckerReborn");
-    private readonly WindowAppearanceStore windowAppearance = new();
-    private bool windowAppearancePending;
+    private readonly M3WindowAppearanceStore windowAppearance = new();
     private SettingsWindow SettingsWindow { get; set; } = null!;
     private MemberInfoWindow MemberInfoWindow { get; set; } = null!;
     private PartyListWindow PartyListWindow { get; set; } = null!;
@@ -72,13 +75,10 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-        Configuration.Migrate();
-        Configuration.WindowOpacities = WindowAppearanceStore.NormalizeOpacities(Configuration.WindowOpacities);
-        Configuration.WindowBlurs = WindowAppearanceStore.NormalizeBlurs(Configuration.WindowBlurs);
+        Settings = ConfigStore.Load(PluginInterface.ConfigFile.FullName);
 
         M3.ElementBaseline = M3Appearance.StandardElementBaseline;
-        M3.Initialize(PluginInterface, Configuration);
+        M3.Initialize(PluginInterface, Configuration.Interface);
 
         M3Brand.Name = "Passport Checker Reborn";
         M3Brand.Version = Version;
@@ -118,7 +118,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
             CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Open Passport Checker Reborn menu."
+                HelpMessage = "Open Passport Checker Reborn menu. Add cfg to read or change settings."
             });
             CommandManager.AddHandler(AltCommandName, new CommandInfo(OnCommand)
             {
@@ -128,6 +128,13 @@ public sealed class Plugin : IAsyncDalamudPlugin
             {
                 HelpMessage = "Toggle the Party List Overlay on or off."
             });
+
+            BuildSettingReactions();
+            RestoreWindowAppearance();
+            Settings.Changed += OnSettingChanged;
+            configIpc = new ConfigIpc(PluginInterface, Settings);
+            PluginInterface.ActivePluginsChanged += OnActivePluginsChanged;
+            Framework.Update += OnFrameworkUpdate;
 
             PluginInterface.UiBuilder.Draw += ManageWindowStates;
             PluginInterface.UiBuilder.Draw += DrawWindows;
@@ -143,10 +150,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
             PluginInterface.UiBuilder.Draw -= DrawWindows;
             PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
 
-            if (windowAppearance.Sync(WindowSystem, Configuration.WindowOpacities, Configuration.WindowBlurs) || windowAppearancePending)
-            {
-                Configuration.Save();
-            }
+            Framework.Update -= OnFrameworkUpdate;
+            PluginInterface.ActivePluginsChanged -= OnActivePluginsChanged;
+            configIpc?.Dispose();
+            Settings.Changed -= OnSettingChanged;
+            windowAppearance.Flush(WindowSystem, windowOpacities, windowBlurs, StoreWindowAppearance);
 
             WindowSystem.RemoveAllWindows();
 
@@ -167,24 +175,36 @@ public sealed class Plugin : IAsyncDalamudPlugin
             CommandManager.RemoveHandler(CommandName);
             CommandManager.RemoveHandler(AltCommandName);
             CommandManager.RemoveHandler(PartyListCommandName);
+
+            Settings.Flush();
+            CidCache?.Dispose();
+            BlacklistCache?.Dispose();
         });
 
-        CidCache?.Dispose();
-        BlacklistCache?.Dispose();
         TomestoneService?.Dispose();
         FFLogsService?.Dispose();
     }
 
     private void OnCommand(string command, string args)
     {
+        var arguments = args.Trim();
+        if (arguments.Equals("cfg", StringComparison.OrdinalIgnoreCase) || arguments.StartsWith("cfg ", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var line in ConfigCommand.Run(Settings, arguments[3..]))
+            {
+                ChatGui.Print($"[PassportChecker] {line}");
+            }
+
+            return;
+        }
+
         ToggleMainUi();
     }
 
     private void OnPartyListCommand(string command, string args)
     {
-        Configuration.ShowPartyListOverlay = !Configuration.ShowPartyListOverlay;
-        Configuration.Save();
-        ChatGui.Print($"[PassportChecker] Party List Overlay {(Configuration.ShowPartyListOverlay ? "shown" : "hidden")}.");
+        Settings.Set(ShowPartyList, !Configuration.PartyList.Show);
+        ChatGui.Print($"[PassportChecker] Party List Overlay {(Configuration.PartyList.Show ? "shown" : "hidden")}.");
     }
 
     public void ToggleMainUi()
@@ -202,30 +222,22 @@ public sealed class Plugin : IAsyncDalamudPlugin
     {
         M3Appearance.ApplyDensity();
         M3.BeginFrame();
-        if (windowAppearance.Sync(WindowSystem, Configuration.WindowOpacities, Configuration.WindowBlurs))
-        {
-            windowAppearancePending = true;
-        }
-
+        windowAppearance.Update(WindowSystem, windowOpacities, windowBlurs, StoreWindowAppearance);
         WindowSystem.Draw();
-        if (windowAppearancePending && !ImGui.IsAnyItemActive())
-        {
-            windowAppearancePending = false;
-            Configuration.Save();
-        }
+        Settings.ReportUi(ImGui.IsAnyItemActive());
     }
 
     private void ManageWindowStates()
     {
         var cfg = Configuration;
 
-        MemberInfoWindow.IsOpen = cfg.ShowMemberInfoOverlay && PartyFinderManager.IsDetailOpen;
-        JobFilterWindow.IsOpen = cfg.EnableOneClickJobFilter && PartyFinderManager.IsListOpen;
+        MemberInfoWindow.IsOpen = cfg.Overlays.ShowMemberInfo && PartyFinderManager.IsDetailOpen;
+        JobFilterWindow.IsOpen = cfg.PartyFinder.JobFilterButton && PartyFinderManager.IsListOpen;
 
-        PartyListWindow.IsOpen = cfg.ShowPartyListOverlay
-            && (cfg.EnableFFLogsIntegrationOverlay || cfg.EnableTomestoneIntegration)
+        PartyListWindow.IsOpen = cfg.PartyList.Show
+            && (cfg.FFLogs.Enabled || cfg.Tomestone.Enabled)
             && PartyMonitor.IsInParty()
-            && !(cfg.HidePartyListInDuty && Condition[ConditionFlag.BoundByDuty])
-            && !(cfg.HidePartyListInCombat && Condition[ConditionFlag.InCombat]);
+            && !(cfg.PartyList.HideInDuty && Condition[ConditionFlag.BoundByDuty])
+            && !(cfg.PartyList.HideInCombat && Condition[ConditionFlag.InCombat]);
     }
 }

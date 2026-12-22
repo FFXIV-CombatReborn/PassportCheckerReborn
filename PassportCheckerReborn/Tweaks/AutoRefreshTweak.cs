@@ -7,8 +7,6 @@ namespace PassportCheckerReborn.Tweaks;
 
 public sealed class AutoRefreshTweak : IDisposable
 {
-    private const int MinAutoRefreshSeconds = 10;
-
     private readonly Plugin plugin;
     private long nextAutoRefreshAt;
 
@@ -29,7 +27,7 @@ public sealed class AutoRefreshTweak : IDisposable
     private void OnFrameworkUpdate(IFramework framework)
     {
         var partyFinder = plugin.PartyFinderManager;
-        if (!Plugin.Configuration.EnableAutomaticRefresh || !partyFinder.IsListOpen || partyFinder.IsDetailOpen)
+        if (!Plugin.Configuration.PartyFinder.AutoRefresh || !partyFinder.IsListOpen || partyFinder.IsDetailOpen)
         {
             nextAutoRefreshAt = 0;
             return;
@@ -38,7 +36,7 @@ public sealed class AutoRefreshTweak : IDisposable
         var now = Environment.TickCount64;
         if (nextAutoRefreshAt == 0)
         {
-            nextAutoRefreshAt = now + (Math.Max(MinAutoRefreshSeconds, Plugin.Configuration.AutoRefreshIntervalSeconds) * 1000L);
+            nextAutoRefreshAt = now + (Plugin.Configuration.PartyFinder.AutoRefreshSeconds * 1000L);
         }
         else if (now >= nextAutoRefreshAt)
         {

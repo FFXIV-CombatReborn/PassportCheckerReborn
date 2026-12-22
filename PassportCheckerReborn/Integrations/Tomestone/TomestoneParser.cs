@@ -9,6 +9,8 @@ internal static partial class TomestoneParser
 {
     private static readonly string[] EncounterCategories = ["savage", "ultimate", "extremes", "criterion", "chaotic", "quantum"];
     private const int GraphPageSize = 1_000;
+    private const int PreviewLength = 2_000;
+    private static readonly string[] ActivityPath = ["activity", "activities", "activities", "paginator"];
 
     [GeneratedRegex(@"[^a-z0-9\s-]")]
     private static partial Regex SlugStripRegex();
@@ -23,7 +25,7 @@ internal static partial class TomestoneParser
                 return false;
             }
 
-            var progPoint = ParseDirectProgPoint(root) ?? throw new JsonException("Unrecognized Tomestone progression graph.");
+            var progPoint = ParseDirectProgPoint(root) ?? throw new JsonException($"Unrecognized Tomestone progression graph: {Preview(root)}");
             info.ProgPoint ??= progPoint;
             return false;
         }
@@ -53,9 +55,14 @@ internal static partial class TomestoneParser
 
     public static bool ParseActivityPage(JsonElement root, TomestoneCharacterInfo info, int page, ref string? previousPage)
     {
-        var paginator = root.TryGetPath(out var nested, "data", "paginator") ? nested : root;
+        var paginator = root.TryGetPath(out var nested, ActivityPath) || root.TryGetPath(out nested, "data", "paginator") ? nested : root;
         if (TryGetActivityArray(paginator, out var array))
         {
+            if (!HasRecognizedEntries(array))
+            {
+                throw new JsonException($"Unrecognized Tomestone activity entries: {Preview(array)}");
+            }
+
             var hasNextPage = HasNextActivityPage(paginator, page) ?? (array.GetArrayLength() > 0);
             if (hasNextPage)
             {
@@ -70,11 +77,68 @@ internal static partial class TomestoneParser
         var bestPercent = root.GetNumberOrNull("bestPercent");
         if (clears is null && bestPercent is null)
         {
-            throw new JsonException("Unrecognized Tomestone activity response.");
+            if (IsEmptyActivity(root))
+            {
+                return false;
+            }
+
+            throw new JsonException($"Unrecognized Tomestone activity response: {Preview(root)}");
         }
 
         AddActivityTotals(info, (int)(clears ?? 0), bestPercent);
         return false;
+    }
+
+    private static bool IsEmptyActivity(JsonElement root)
+    {
+        var element = root;
+        foreach (var name in ActivityPath)
+        {
+            if (IsNullOrEmpty(element))
+            {
+                return true;
+            }
+
+            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out element))
+            {
+                return false;
+            }
+        }
+
+        return IsNullOrEmpty(element);
+    }
+
+    private static bool IsNullOrEmpty(JsonElement element)
+    {
+        return element.ValueKind == JsonValueKind.Null
+            || element.ValueKind == JsonValueKind.Object && element.GetPropertyCount() == 0
+            || element.ValueKind == JsonValueKind.Array && element.GetArrayLength() == 0;
+    }
+
+    private static bool HasRecognizedEntries(JsonElement array)
+    {
+        if (array.GetArrayLength() == 0)
+        {
+            return true;
+        }
+
+        foreach (var entry in array.EnumerateArray())
+        {
+            var activity = entry.TryGetPath(out var nested, "activity") ? nested : entry;
+            if (activity.ValueKind == JsonValueKind.Object
+                && (activity.TryGetProperty("killsCount", out _) || activity.TryGetProperty("bestPercent", out _)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string Preview(JsonElement root)
+    {
+        var text = JsonSerializer.Serialize(root);
+        return text.Length > PreviewLength ? text[..PreviewLength] : text;
     }
 
     private static bool TryGetActivityArray(JsonElement root, out JsonElement array)

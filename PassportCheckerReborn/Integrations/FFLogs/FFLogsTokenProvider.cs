@@ -40,7 +40,7 @@ internal sealed class FFLogsTokenProvider(ApiHttpClient http)
     public async Task<string?> GetTokenAsync()
     {
         var cfg = Plugin.Configuration;
-        if (!cfg.HasFFLogsCredentials())
+        if (!cfg.FFLogs.HasCredentials)
         {
             return null;
         }
@@ -48,7 +48,7 @@ internal sealed class FFLogsTokenProvider(ApiHttpClient http)
         await tokenLock.WaitAsync();
         try
         {
-            var credentials = (ClientId: cfg.FFLogsClientId, ClientSecret: cfg.FFLogsClientSecret);
+            var credentials = (ClientId: cfg.FFLogs.ClientId, ClientSecret: cfg.FFLogs.ClientSecret);
             return cachedToken is not null && tokenCredentials == credentials && DateTime.UtcNow < tokenExpiry
                 ? cachedToken
                 : await FetchTokenAsync(credentials.ClientId, credentials.ClientSecret);

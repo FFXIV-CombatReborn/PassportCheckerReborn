@@ -1,11 +1,12 @@
 using Dalamud.Interface.Utility.Raii;
+using PassportCheckerReborn.Config;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 
 namespace PassportCheckerReborn.Windows;
 
-public partial class SettingsWindow : M3FoldWindow
+public partial class SettingsWindow : M3FoldWindow, IM3BackgroundBlur
 {
     private enum Page
     {
@@ -24,26 +25,34 @@ public partial class SettingsWindow : M3FoldWindow
 
     private readonly Plugin plugin;
 
-    private Page page = Page.General;
+    private readonly M3SettingsPage generalPage;
+    private readonly M3SettingsPage overlaysPage;
+    private readonly M3SettingsPage fflogsPage;
+    private readonly M3SettingsPage tomestonePage;
+    private readonly M3SettingsPage appearancePage;
 
-    private bool savePending;
+    private Page page = Page.General;
 
     public SettingsWindow(Plugin plugin)
         : base("Passport Checker Reborn – Settings###PassportCheckerRebornSettings", "PCR - Settings", DefaultSize, DefaultSizeConstraints)
     {
         this.plugin = plugin;
+        generalPage = BuildGeneralPage();
+        overlaysPage = BuildOverlaysPage();
+        fflogsPage = BuildFFLogsPage();
+        tomestonePage = BuildTomestonePage();
+        appearancePage = BuildAppearancePage();
 
         AllowPinning = true;
         AllowClickthrough = true;
     }
 
-    private Configuration Configuration => Plugin.Configuration;
+    private static Configuration Configuration => Plugin.Configuration;
 
     private static float IconStripWidth => MathF.Max(44f * M3.Scale, (UiBuilder.IconFont.FontSize * 1.25f) + (8f * M3.Scale));
 
     public override void OnClose()
     {
-        FlushSave();
         previewMemberInfo = false;
         previewPartyList = false;
 
@@ -56,21 +65,55 @@ public partial class SettingsWindow : M3FoldWindow
     protected override void DrawLast()
     {
         DrawOverlayPreviews();
-        if (!ImGui.IsAnyItemActive())
-        {
-            FlushSave();
-        }
     }
 
-    private void FlushSave()
+    private static ConfigSetting<T> Overlay<T>(string key)
     {
-        if (!savePending)
+        return ConfigSchema.Get<T>(OverlayConfig.Node, key);
+    }
+
+    private static ConfigSetting<T> PartyFinder<T>(string key)
+    {
+        return ConfigSchema.Get<T>(PartyFinderConfig.Node, key);
+    }
+
+    private static ConfigSetting<T> PartyList<T>(string key)
+    {
+        return ConfigSchema.Get<T>(PartyListConfig.Node, key);
+    }
+
+    private static ConfigSetting<T> Interface<T>(string key)
+    {
+        return ConfigSchema.Get<T>(InterfaceConfig.Node, key);
+    }
+
+    private static M3SettingsEntry Entry(ConfigSetting setting, Action draw)
+    {
+        return new M3SettingsEntry(setting.SearchText, draw);
+    }
+
+    private static M3SettingsEntry Toggle(ConfigSetting<bool> setting)
+    {
+        return Entry(setting, () => SettingRows.Switch(setting));
+    }
+
+    private static M3SettingsEntry Nested(M3SettingsEntry parent, params M3SettingsEntry[] children)
+    {
+        var search = parent.Search;
+        foreach (var child in children)
         {
-            return;
+            search += $" {child.Search}";
         }
 
-        Configuration.Save();
-        savePending = false;
+        return new M3SettingsEntry(search, () =>
+        {
+            parent.Draw();
+            using var group = M3SubGroup.Begin();
+            foreach (var child in children)
+            {
+                child.Draw();
+            }
+        });
     }
 
     protected override void DrawOpen()
@@ -81,7 +124,7 @@ public partial class SettingsWindow : M3FoldWindow
         var rightGap = M3Style.Spacing(16f, 12f);
         var spacing = leftGap + rightGap;
         var items = BuildNavItems();
-        var iconsOnly = Configuration.UiIconSidebar;
+        var iconsOnly = Configuration.Interface.UiIconSidebar;
         var expanded = !iconsOnly && available.X >= DrawerLayoutWidth * scale;
         var navWidth = iconsOnly ? MathF.Min(IconStripWidth, available.X * 0.3f)
             : expanded ? MathF.Min(DrawerWidth(items), available.X * 0.4f)
@@ -141,8 +184,8 @@ public partial class SettingsWindow : M3FoldWindow
     private List<M3NavItem> BuildNavItems()
     {
         var cfg = Configuration;
-        var fflogsNeedsSetup = cfg.EnableFFLogsIntegrationOverlay && !cfg.HasFFLogsCredentials();
-        var tomestoneNeedsSetup = cfg.EnableTomestoneIntegration && !cfg.HasTomestoneKey();
+        var fflogsNeedsSetup = cfg.FFLogs.Enabled && !cfg.FFLogs.HasCredentials;
+        var tomestoneNeedsSetup = cfg.Tomestone.Enabled && !cfg.Tomestone.HasKey;
 
         return
         [
@@ -213,11 +256,11 @@ public partial class SettingsWindow : M3FoldWindow
             }
 
             var top = logoMin.Y + ((size - titleHeight - versionHeight - lineGap) * 0.5f);
-            drawList.AddText(titleFont, titleSize, new Vector2(textX, top), M3.U32(s.OnSurface), M3Brand.Name);
+            drawList.AddText(titleFont, titleSize, new Vector2(textX, top), M3.TextU32(s.OnSurface), M3Brand.Name);
 
             using (ImRaii.PushFont(M3.LabelSmall))
             {
-                drawList.AddText(new Vector2(textX, top + titleHeight + lineGap), M3.U32(s.OnSurfaceVariant, 0.9f), version);
+                drawList.AddText(new Vector2(textX, top + titleHeight + lineGap), M3.TextU32(s.OnSurfaceVariant, 0.9f), version);
             }
         }
 
@@ -247,7 +290,7 @@ public partial class SettingsWindow : M3FoldWindow
         switch (page)
         {
             case Page.General:
-                DrawGeneralPage();
+                generalPage.Draw();
                 break;
             case Page.Overlays:
                 DrawOverlaysPage();

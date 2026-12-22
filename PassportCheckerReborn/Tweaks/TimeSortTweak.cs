@@ -34,7 +34,7 @@ public sealed unsafe class TimeSortTweak : IDisposable
 
     public void ApplySetting()
     {
-        if (!Plugin.Configuration.EnableTrueTimeBasedSorting)
+        if (!Plugin.Configuration.PartyFinder.SortByTime)
         {
             listingComparerHook?.Disable();
             return;
@@ -87,7 +87,7 @@ public sealed unsafe class TimeSortTweak : IDisposable
             }
         }
 
-        var newestFirst = Plugin.Configuration.TimeSortNewestFirst;
+        var newestFirst = Plugin.Configuration.PartyFinder.NewestFirst;
         if (sortToggle != null && *sortToggle != 0)
         {
             newestFirst = !newestFirst;

@@ -22,7 +22,7 @@ public sealed class RecruitmentMenuTweak : IDisposable
     public void ApplySetting()
     {
         Plugin.ContextMenu.OnMenuOpened -= OnContextMenuOpened;
-        if (Plugin.Configuration.RightClickPlayerNameForRecruitment3)
+        if (Plugin.Configuration.PartyFinder.ViewRecruitmentMenu)
         {
             Plugin.ContextMenu.OnMenuOpened += OnContextMenuOpened;
         }

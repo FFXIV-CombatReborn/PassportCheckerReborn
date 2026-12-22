@@ -35,7 +35,7 @@ public sealed unsafe class KeepOpenTweak : IDisposable
 
     public void ApplySetting()
     {
-        if (!Plugin.Configuration.PreventAutoClosingOnPartyChanges2)
+        if (!Plugin.Configuration.PartyFinder.KeepOpenOnPartyChanges)
         {
             agentHideHook?.Disable();
             suppressHideUntil = 0;

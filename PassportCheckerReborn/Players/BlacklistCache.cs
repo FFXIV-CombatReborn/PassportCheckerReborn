@@ -1,3 +1,4 @@
+using PassportCheckerReborn.Config;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,15 +8,12 @@ namespace PassportCheckerReborn.Players;
 
 public sealed class BlacklistCache : IDisposable
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-
-    private readonly string filePath;
+    private readonly ConfigSiblingFile file;
     private readonly Dictionary<string, BlacklistCacheEntry> entries = new(StringComparer.OrdinalIgnoreCase);
-    private bool dirty;
 
     public BlacklistCache()
     {
-        filePath = Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "blacklist_cache.json");
+        file = new ConfigSiblingFile(Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "blacklist_cache.json"), 1, "saved blacklist", Serialize);
         Load();
     }
 
@@ -42,8 +40,7 @@ public sealed class BlacklistCache : IDisposable
             entries[key] = new BlacklistCacheEntry(name, world, DateTime.UtcNow);
         }
 
-        dirty = true;
-        Save();
+        file.MarkChanged();
     }
 
     public void Clear()
@@ -51,9 +48,14 @@ public sealed class BlacklistCache : IDisposable
         ReplaceAll([]);
     }
 
+    public void Update(long now)
+    {
+        file.Update(now);
+    }
+
     public void Dispose()
     {
-        Save();
+        file.Flush();
     }
 
     private bool IsSameSet(IReadOnlyCollection<string> keys)
@@ -74,47 +76,24 @@ public sealed class BlacklistCache : IDisposable
         return true;
     }
 
-    private void Save()
+    private string Serialize()
     {
-        if (!dirty)
-        {
-            return;
-        }
-
-        try
-        {
-            File.WriteAllText(filePath, JsonSerializer.Serialize(entries, JsonOptions));
-            dirty = false;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.Warning(ex, "[BlacklistCache] Failed to save.");
-        }
+        return JsonSerializer.Serialize(entries);
     }
 
     private void Load()
     {
-        try
+        if (file.Load<Dictionary<string, BlacklistCacheEntry>>() is not { } saved)
         {
-            if (!File.Exists(filePath))
-            {
-                return;
-            }
+            return;
+        }
 
-            var saved = JsonSerializer.Deserialize<Dictionary<string, BlacklistCacheEntry>>(File.ReadAllText(filePath), JsonOptions);
-            if (saved == null)
-            {
-                return;
-            }
-
-            foreach (var (key, entry) in saved)
+        foreach (var (key, entry) in saved)
+        {
+            if (entry != null)
             {
                 entries[key] = entry;
             }
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.Warning(ex, "[BlacklistCache] Failed to load.");
         }
     }
 }

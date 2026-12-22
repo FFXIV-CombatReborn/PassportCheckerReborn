@@ -32,7 +32,7 @@ public sealed unsafe class PageSizeTweak : IDisposable
 
     public void ApplySetting()
     {
-        WritePageSize(Plugin.Configuration.ExpandListingsTo100PerPage ? ExpandedPageSize : DefaultPageSize);
+        WritePageSize(Plugin.Configuration.PartyFinder.ExpandPages ? ExpandedPageSize : DefaultPageSize);
     }
 
     private void OnPFListPreSetup(AddonEvent type, AddonArgs args)

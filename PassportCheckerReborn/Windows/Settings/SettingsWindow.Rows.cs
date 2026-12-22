@@ -7,10 +7,6 @@ namespace PassportCheckerReborn.Windows;
 
 public partial class SettingsWindow
 {
-    private const string Unavailable = "Not available on this game version; it needs a plugin update.";
-
-    private static Vector4 Muted => M3.Alpha(M3.Scheme.OnSurfaceVariant, 0.9f);
-
     private static float RowInset => M3Style.Spacing(12f, 8f);
 
     private static void TextRow(string label, string? supporting)
@@ -60,13 +56,8 @@ public partial class SettingsWindow
             new Vector2(start.X, start.Y + ((ImGui.GetTextLineHeight() - iconSize.Y) * 0.5f)), color);
 
         ImGui.SetCursorScreenPos(new Vector2(start.X + iconSize.X + M3.Space2, start.Y));
-        using var textColor = ImRaii.PushColor(ImGuiCol.Text, color);
+        using var textColor = ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(color));
         ImGui.TextWrapped(message);
-    }
-
-    private static string WhenAvailable(string supporting, bool unavailable)
-    {
-        return unavailable ? Unavailable : supporting;
     }
 
     private static void OpenUrl(string url)

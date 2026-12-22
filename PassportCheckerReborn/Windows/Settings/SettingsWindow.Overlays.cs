@@ -1,4 +1,5 @@
 using Dalamud.Interface.Utility.Raii;
+using PassportCheckerReborn.Config;
 using PassportCheckerReborn.Integrations.FFLogs;
 using PassportCheckerReborn.Integrations.Tomestone;
 using PassportCheckerReborn.Players;
@@ -29,50 +30,30 @@ public partial class SettingsWindow
     private Vector2 memberPreviewSize = new(300f, 160f);
     private Vector2 partyPreviewSize = new(350f, 160f);
 
+    private M3SettingsPage BuildOverlaysPage()
+    {
+        var side = Overlay<bool>(nameof(OverlayConfig.OnLeftSide));
+        var position = PartyList<PartyListOverlayPosition>(nameof(PartyListConfig.Position));
+        return new M3SettingsPage("overlays", "Overlays", FontAwesomeIcon.LayerGroup, "What the member info and party list overlays show",
+            new M3SettingsGroup("member_info", "Member info overlay", FontAwesomeIcon.Users, "Appears beside a Party Finder listing's details.",
+                Nested(Toggle(Overlay<bool>(nameof(OverlayConfig.ShowMemberInfo))),
+                    Toggle(Overlay<bool>(nameof(OverlayConfig.HighEndOnly))),
+                    Entry(side, () => SettingRows.Segmented(side, OverlaySideSegments)),
+                    Toggle(Overlay<bool>(nameof(OverlayConfig.ShowResolvedNames))))),
+            new M3SettingsGroup("party_list", "Party list overlay", FontAwesomeIcon.UserFriends,
+                "FFLogs and Tomestone data for your current party, next to the party list. Includes a duty picker for encounter-specific lookups.",
+                Nested(Toggle(PartyList<bool>(nameof(PartyListConfig.Show))),
+                    Entry(position, () => SettingRows.Combo(position)),
+                    Toggle(PartyList<bool>(nameof(PartyListConfig.HideInDuty))),
+                    Toggle(PartyList<bool>(nameof(PartyListConfig.HideInCombat))))),
+            new M3SettingsGroup("preview", "Preview", FontAwesomeIcon.Eye, "Sample players and lookup results.",
+                new M3SettingsEntry("Preview member info party list overlay", DrawPreviewToggles)));
+    }
+
     private void DrawOverlaysPage()
     {
         var cfg = Configuration;
-
-        using (M3Card.Begin("overlays_member_info", "Member info overlay", FontAwesomeIcon.Users,
-                   subtitle: "Appears beside a Party Finder listing's details."))
-        {
-            var show = cfg.ShowMemberInfoOverlay;
-            if (M3Widgets.RowSwitch("Show member info overlay", ref show))
-            {
-                cfg.ShowMemberInfoOverlay = show;
-                cfg.Save();
-            }
-
-            if (cfg.ShowMemberInfoOverlay)
-            {
-                using var group = M3SubGroup.Begin();
-
-                var highEnd = cfg.OnlyShowOverlayForHighEndDuties;
-                if (M3Widgets.RowSwitch("High-end duties only", ref highEnd, "Hides the overlay for listings that aren't high-end duties."))
-                {
-                    cfg.OnlyShowOverlayForHighEndDuties = highEnd;
-                    cfg.Save();
-                }
-
-                var side = cfg.ShowOverlayOnLeftSide ? 0 : 1;
-                if (M3Widgets.RowSegmented("Side###overlay_side", ref side, OverlaySideSegments,
-                        "Which side of the listing details the overlay sits on."))
-                {
-                    cfg.ShowOverlayOnLeftSide = side == 0;
-                    cfg.Save();
-                }
-
-                var resolvedNames = cfg.ShowResolvedPlayerNames;
-                if (M3Widgets.RowSwitch("Show resolved player names", ref resolvedNames,
-                        "Shows Name@World once a player is resolved, instead of \"Player 1\"."))
-                {
-                    cfg.ShowResolvedPlayerNames = resolvedNames;
-                    cfg.Save();
-                }
-            }
-        }
-
-        if (cfg.ShowPartyListOverlay && !cfg.EnableFFLogsIntegrationOverlay && !cfg.EnableTomestoneIntegration)
+        if (cfg.PartyList.Show && !cfg.FFLogs.Enabled && !cfg.Tomestone.Enabled)
         {
             M3Widgets.Banner("##party_list_needs_source",
                 "The party list overlay stays hidden until FFLogs or Tomestone is turned on.",
@@ -80,56 +61,23 @@ public partial class SettingsWindow
             ImGui.Dummy(new Vector2(0f, M3.Space2));
         }
 
-        using (M3Card.Begin("overlays_party_list", "Party list overlay", FontAwesomeIcon.UserFriends,
-                   subtitle: "FFLogs and Tomestone data for your current party, next to the party list. Includes a duty picker for encounter-specific lookups."))
-        {
-            var show = cfg.ShowPartyListOverlay;
-            if (M3Widgets.RowSwitch("Show party list overlay", ref show, "You can also toggle it with /pcrparty."))
-            {
-                cfg.ShowPartyListOverlay = show;
-                cfg.Save();
-            }
-
-            if (cfg.ShowPartyListOverlay)
-            {
-                using var group = M3SubGroup.Begin();
-
-                var position = cfg.PartyListOverlayPosition;
-                if (M3Widgets.RowCombo("Position", ref position,
-                        "Where the overlay sits relative to the party list. Unbound lets you drag it anywhere."))
-                {
-                    cfg.PartyListOverlayPosition = position;
-                    cfg.Save();
-                }
-
-                var hideInDuty = cfg.HidePartyListInDuty;
-                if (M3Widgets.RowSwitch("Hide in duties", ref hideInDuty))
-                {
-                    cfg.HidePartyListInDuty = hideInDuty;
-                    cfg.Save();
-                }
-
-                var hideInCombat = cfg.HidePartyListInCombat;
-                if (M3Widgets.RowSwitch("Hide in combat", ref hideInCombat))
-                {
-                    cfg.HidePartyListInCombat = hideInCombat;
-                    cfg.Save();
-                }
-            }
-        }
-
-        using var card = M3Card.Begin("overlays_preview", "Preview", FontAwesomeIcon.Eye, subtitle: "Sample players and lookup results.");
-        var canPreviewPartyList = CanPreviewPartyList(cfg);
-        previewMemberInfo &= cfg.ShowMemberInfoOverlay;
-        previewPartyList &= canPreviewPartyList;
-        M3Widgets.RowSwitch("Preview Member Info Overlay", ref previewMemberInfo,
-            cfg.ShowMemberInfoOverlay ? null : "Turn on the Member Info Overlay to preview it.", enabled: cfg.ShowMemberInfoOverlay);
-        M3Widgets.RowSwitch("Preview Party List Overlay", ref previewPartyList,
-            canPreviewPartyList ? null : "Turn on the Party List Overlay and at least one integration to preview it.", enabled: canPreviewPartyList);
+        overlaysPage.Draw();
     }
 
-    private static bool CanPreviewPartyList(Configuration cfg) => cfg.ShowPartyListOverlay
-        && (cfg.EnableTomestoneIntegration || cfg.EnableFFLogsIntegrationOverlay);
+    private void DrawPreviewToggles()
+    {
+        var cfg = Configuration;
+        var canPreviewPartyList = CanPreviewPartyList(cfg);
+        previewMemberInfo &= cfg.Overlays.ShowMemberInfo;
+        previewPartyList &= canPreviewPartyList;
+        M3Widgets.RowSwitch("Preview member info overlay", ref previewMemberInfo,
+            cfg.Overlays.ShowMemberInfo ? null : "Turn on the member info overlay to preview it.", enabled: cfg.Overlays.ShowMemberInfo);
+        M3Widgets.RowSwitch("Preview party list overlay", ref previewPartyList,
+            canPreviewPartyList ? null : "Turn on the party list overlay and at least one integration to preview it.", enabled: canPreviewPartyList);
+    }
+
+    private static bool CanPreviewPartyList(Configuration cfg) => cfg.PartyList.Show
+        && (cfg.Tomestone.Enabled || cfg.FFLogs.Enabled);
 
     private void DrawOverlayPreviews()
     {
@@ -139,7 +87,7 @@ public partial class SettingsWindow
         }
 
         var cfg = Configuration;
-        var showMember = previewMemberInfo && cfg.ShowMemberInfoOverlay;
+        var showMember = previewMemberInfo && cfg.Overlays.ShowMemberInfo;
         var showParty = previewPartyList && CanPreviewPartyList(cfg);
         if (!showMember && !showParty)
         {
@@ -150,8 +98,8 @@ public partial class SettingsWindow
         var max = min + ImGui.GetWindowSize();
         var viewport = ImGui.GetWindowViewport();
         var gap = M3.Space2;
-        var memberSide = cfg.ShowOverlayOnLeftSide ? PartyListOverlayPosition.Left : PartyListOverlayPosition.Right;
-        var partySide = cfg.PartyListOverlayPosition;
+        var memberSide = cfg.Overlays.OnLeftSide ? PartyListOverlayPosition.Left : PartyListOverlayPosition.Right;
+        var partySide = cfg.PartyList.Position;
 
         Vector2 BesideSettings(PartyListOverlayPosition side, Vector2 size) => side switch
         {
@@ -225,10 +173,10 @@ public partial class SettingsWindow
 
     private static void DrawOverlayPreviewContents(Configuration cfg, bool memberInfo)
     {
-        var showTomestone = cfg.EnableTomestoneIntegration;
-        var showFFLogs = cfg.EnableFFLogsIntegrationOverlay;
-        var hasTomestone = showTomestone && cfg.HasTomestoneKey();
-        var hasFFLogs = showFFLogs && cfg.HasFFLogsCredentials();
+        var showTomestone = cfg.Tomestone.Enabled;
+        var showFFLogs = cfg.FFLogs.Enabled;
+        var hasTomestone = showTomestone && cfg.Tomestone.HasKey;
+        var hasFFLogs = showFFLogs && cfg.FFLogs.HasCredentials;
         if (memberInfo)
         {
             OverlayWidgets.Header("Member Info", PreviewDuty);
@@ -247,21 +195,21 @@ public partial class SettingsWindow
             {
                 var (member, tomestone, fflogs) = PreviewMembers[i];
                 ImGui.TableNextRow();
-                if (memberInfo && i == 0 && cfg.SpecialBorderColorForKnownPlayers)
+                if (memberInfo && i == 0 && cfg.Overlays.HighlightKnownPlayers)
                 {
-                    var color = cfg.KnownPlayerBorderColor with { W = 0.18f };
+                    var color = cfg.Overlays.KnownPlayerColor with { W = 0.18f };
                     ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.ColorConvertFloat4ToU32(color));
                 }
 
                 ImGui.TableNextColumn();
-                if (cfg.ShowPartyJobIcons)
+                if (cfg.Overlays.ShowJobIcons)
                 {
                     OverlayWidgets.JobIcon(member.JobAbbreviation);
                     ImGui.SameLine();
                 }
 
                 ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted(memberInfo && !cfg.ShowResolvedPlayerNames ? $"Player {i + 1}" : $"{member.Name}@{member.World}");
+                ImGui.TextUnformatted(memberInfo && !cfg.Overlays.ShowResolvedNames ? $"Player {i + 1}" : $"{member.Name}@{member.World}");
                 if (hasTomestone)
                 {
                     ImGui.TableNextColumn();

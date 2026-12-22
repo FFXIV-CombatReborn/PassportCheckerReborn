@@ -17,14 +17,14 @@ public partial class SettingsWindow
         using (M3Card.Begin("about_hero", null, style: M3CardStyle.Elevated))
         {
             using (ImRaii.PushFont(M3.TitleLarge))
-            using (ImRaii.PushColor(ImGuiCol.Text, s.Primary))
+            using (ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(s.Primary)))
             {
                 ImGui.TextWrapped("Passport Checker Reborn");
             }
 
             ImGui.Dummy(new Vector2(0f, M3.Space1));
 
-            using (ImRaii.PushColor(ImGuiCol.Text, M3.Alpha(s.OnSurfaceVariant, 0.95f)))
+            using (ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(s.OnSurfaceVariant)))
             {
                 ImGui.TextWrapped(
                     "An open-source alternative to the PFFinder plugin. It shows a member info overlay beside " +
@@ -59,6 +59,7 @@ public partial class SettingsWindow
         {
             CommandRow("/pcr", "Opens or closes this window. /pfchecker does the same.");
             CommandRow("/pcrparty", "Shows or hides the party list overlay.");
+            CommandRow("/pcr cfg", "Lists, reads, changes or resets settings from chat.");
         }
 
         using (M3Card.Begin("about_caches", "Caches", FontAwesomeIcon.Database))
@@ -75,7 +76,7 @@ public partial class SettingsWindow
             var origin = row.ControlPosition;
 
             ImGui.SetCursorScreenPos(origin + new Vector2(0f, (controlSize.Y - countSize.Y) * 0.5f));
-            using (ImRaii.PushColor(ImGuiCol.Text, s.OnSurfaceVariant))
+            using (ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(s.OnSurfaceVariant)))
             {
                 ImGui.TextUnformatted(countText);
             }
