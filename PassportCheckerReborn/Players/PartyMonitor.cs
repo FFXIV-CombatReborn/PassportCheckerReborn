@@ -3,6 +3,8 @@ using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using Lumina.Excel.Sheets;
 using System;
 using System.Collections.Generic;
+using Dalamud.Game;
+using Dalamud.IoC;
 
 namespace PassportCheckerReborn.Players;
 
@@ -96,7 +98,7 @@ public sealed class PartyMonitor : IDisposable
             }
 
             var world = member.World.ValueNullable?.Name.ToString() ?? string.Empty;
-            var job = member.ClassJob.ValueNullable?.Abbreviation.ToString() ?? "???";
+            var job = ResolveMemberJobAbbreviation(member.ClassJob.RowId);
             result.Add(new PartyMemberInfo(name, world, job, member.ContentId, (ushort)member.World.RowId));
         }
 
@@ -113,7 +115,6 @@ public sealed class PartyMonitor : IDisposable
         }
 
         var worldSheet = Plugin.DataManager.GetExcelSheet<World>();
-        var classJobSheet = Plugin.DataManager.GetExcelSheet<ClassJob>();
 
         var groupIndex = proxy->LocalPlayerGroupIndex;
         var memberCount = InfoProxyCrossRealm.GetGroupMemberCount(groupIndex);
@@ -132,11 +133,18 @@ public sealed class PartyMonitor : IDisposable
             }
 
             var world = worldSheet.GetRowOrDefault((uint)member.HomeWorld)?.Name.ToString() ?? string.Empty;
-            var job = classJobSheet.GetRowOrDefault(member.ClassJobId)?.Abbreviation.ToString() ?? "???";
+            var job = ResolveMemberJobAbbreviation(member.ClassJobId);
             result.Add(new PartyMemberInfo(member.NameString, world, job, member.ContentId, (ushort)member.HomeWorld));
         }
 
         return result;
+    }
+
+    private static string ResolveMemberJobAbbreviation(uint jobId)
+    {
+        var canonicalJobs = Plugin.DataManager.GetExcelSheet<ClassJob>(ClientLanguage.English);
+
+        return canonicalJobs.GetRowOrDefault(jobId)?.Abbreviation.ToString() ?? "???";
     }
 
     private static string BuildCompositionKey(List<PartyMemberInfo> members)

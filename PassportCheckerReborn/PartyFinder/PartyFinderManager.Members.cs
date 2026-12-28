@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
 
 namespace PassportCheckerReborn.PartyFinder;
 
@@ -62,7 +63,7 @@ public sealed partial class PartyFinderManager
 
         try
         {
-            var classJobSheet = Plugin.DataManager.GetExcelSheet<ClassJob>();
+            var classJobSheet = Plugin.DataManager.GetExcelSheet<ClassJob>(ClientLanguage.English);
             var canResolve = plugin.CharaCards.IsAvailable;
             var leaderJob = "???";
 
